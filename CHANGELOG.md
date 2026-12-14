@@ -5,6 +5,13 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.4.3
+
+Fixed the dropdown rows being appended to Steam's hidden legacy
+suggestion box (invisible) instead of the current React dropdown:
+the panel is now chosen by visibility, anchored on the visible
+"Advanced Search" footer, and the smallest matching ancestor wins.
+
 ### What's New in v1.4.2
 
 Fixed the dropdown still not appearing when Steam's own suggestions

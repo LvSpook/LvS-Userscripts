@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.4.2
+// @version      1.4.3
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone. Also appears in the header search dropdown while typing, but only when a delisted match fits the query better than anything Steam suggests.
 // @author       LvSpook
 // @license      MIT
@@ -662,30 +662,52 @@
       && (/advanced search/i.test(t) || /no items match/i.test(t) || /browse by/i.test(t));
   }
 
+  function isVisibleEl(el) {
+    if (!el || !el.getBoundingClientRect) return false;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    const cs = getComputedStyle(el);
+    return cs.display !== 'none' && cs.visibility !== 'hidden';
+  }
+
   function findDropdownPanel(input) {
+    // v1.4.3: Steam keeps a legacy #search_suggestion_contents box in
+    // the DOM even though the React dropdown is what's shown — rows
+    // appended to the legacy box were simply invisible. Only use it
+    // when actually visible; otherwise anchor on the visible
+    // "Advanced Search" footer button (the new panel's bottom) and
+    // take the smallest ancestor that also holds "Search results".
     const legacy = $('#search_suggestion_contents');
-    if (legacy) return legacy;
+    if (legacy && isVisibleEl(legacy)) return legacy;
+    const adv = [...document.querySelectorAll('a, button, div, span')]
+      .filter((el) => (el.textContent || '').trim() === 'Advanced Search' && isVisibleEl(el));
+    for (const el of adv) {
+      let node = el;
+      for (let i = 0; i < 10 && node; i++) {
+        if (/search results/i.test(node.textContent || '') && isVisibleEl(node)) return node;
+        node = node.parentElement;
+      }
+    }
     if (!input) return null;
-    // Walk up from the input looking for the containing panel.
+    // Walk up from the input: the FIRST ancestor that looks like the
+    // panel is the panel. (v1.4.2 kept walking and kept overwriting,
+    // ending on the largest page-level ancestor — rows landed at the
+    // bottom of the page, invisible in the dropdown.)
     let node = input;
-    let found = null;
     for (let i = 0; i < 10 && node; i++) {
       node = node.parentElement;
       if (!node) break;
-      if (looksLikeSuggestionPanel(node)) found = node; // keep smallest
+      if (looksLikeSuggestionPanel(node)) return node;
     }
-    if (found) return found;
     // Fall back: a "Search results" heading anywhere near the header.
     const heads = [...document.querySelectorAll('div, span, h2, h3')]
       .filter((el) => (el.textContent || '').trim() === 'Search results');
     for (const h of heads) {
       let node2 = h;
-      let found2 = null;
       for (let i = 0; i < 8 && node2; i++) {
         node2 = node2.parentElement;
-        if (node2 && looksLikeSuggestionPanel(node2)) found2 = node2;
+        if (node2 && looksLikeSuggestionPanel(node2)) return node2;
       }
-      if (found2) return found2;
     }
     return null;
   }
@@ -813,12 +835,29 @@
     if (stale()) return;
     contents = findDropdownPanel(input) || contents;
     if (!contents.isConnected) return;
-    const inLegacy = Boolean($('#search_suggestion_contents'));
+    const legacyEl = $('#search_suggestion_contents');
+    const inLegacy = Boolean(legacyEl && isVisibleEl(legacyEl));
     const heading = document.createElement('div');
     heading.className = DROPDOWN_CLASS + ' sds-dropdown-heading' + (inLegacy ? '' : ' sds-dd-panel-heading');
     heading.textContent = 'Delisted';
-    contents.appendChild(heading);
-    for (const entry of candidates) contents.appendChild(buildDropdownRow(entry, !inLegacy));
+    // Insert just above Steam's "Advanced Search" footer when the
+    // current React panel is in play (its visible bottom anchor);
+    // fall back to appending to the panel/legacy box.
+    let inserted = false;
+    if (!inLegacy) {
+      for (const el of contents.querySelectorAll('a, button, div, span')) {
+        if ((el.textContent || '').trim() === 'Advanced Search' && el.parentElement) {
+          el.parentElement.insertBefore(heading, el);
+          for (const entry of candidates) el.parentElement.insertBefore(buildDropdownRow(entry, true), el);
+          inserted = true;
+          break;
+        }
+      }
+    }
+    if (!inserted) {
+      contents.appendChild(heading);
+      for (const entry of candidates) contents.appendChild(buildDropdownRow(entry, !inLegacy));
+    }
   }
 
   function scheduleDropdown() {
