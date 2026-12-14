@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.4.4
+// @version      1.4.5
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone. Also appears in the header search dropdown while typing, but only when a delisted match fits the query better than anything Steam suggests.
 // @author       LvSpook
 // @license      MIT
@@ -750,16 +750,83 @@
     return best;
   }
 
-  function buildDropdownRow(entry, panelRow) {
+  // v1.4.5: instead of hand-rolling CSS guesses at Steam's React rows,
+  // clone Steam's own first suggestion row (and the "Search results"
+  // heading) and swap in our data. The clone inherits Steam's exact
+  // sizing, fonts, hover and spacing — the row our v1.4.4 CSS only
+  // approximated. Only the price/tag line is rewritten (amber
+  // "Delisted" instead of a price); structure, classes and layout stay
+  // Steam's. Falls back to the hand-built row when no Steam row exists
+  // to clone (legacy dropdown / empty panel).
+  function buildDropdownRow(entry, panelRow, templateRow) {
     const appid = entry.appid;
-    const a = document.createElement('a');
-    a.className = DROPDOWN_ROW_CLASS + ' match ds_collapse_flag' + (panelRow ? ' sds-dd-panel-row' : '');
-    a.setAttribute('data-ds-appid', appid);
-    a.dataset.sdsDelisted = '1';
     const noPage = entry.category === 'Delisted' || entry.category === 'Delisted software';
-    a.href = noPage
+    const href = noPage
       ? `https://steamcommunity.com/app/${appid}/`
       : `https://store.steampowered.com/app/${appid}/${storeSlug(entry.name)}/`;
+    const tag = entry.category === 'Purchase disabled' ? 'Purchase disabled' : 'Delisted';
+    if (panelRow && templateRow) {
+      const a = templateRow.cloneNode(true);
+      a.classList.add(DROPDOWN_ROW_CLASS);
+      a.classList.add('sds-dd-panel-row');
+      a.setAttribute('data-ds-appid', appid);
+      a.dataset.sdsDelisted = '1';
+      a.setAttribute('href', href);
+      // Capsule image: swap the src, keep Steam's sizing/classes.
+      const img = a.querySelector('img')
+        || a.querySelector('[style*="background"], [class*="capsule"], [class*="image" i]');
+      if (img && img.tagName === 'IMG') {
+        img.src = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appid}/capsule_231x87.jpg`;
+        img.removeAttribute('srcset');
+        img.alt = '';
+      }
+      // Name: the element (or smallest leaf) holding Steam's row title.
+      let nameEl = a.querySelector('.match_name, [class*="match_name" i], [class*="title" i], [class*="name" i]');
+      if (!nameEl) {
+        const leaves = [...a.querySelectorAll('*')].filter((el) => el.children.length === 0 && (el.textContent || '').trim());
+        nameEl = leaves.find((el) => {
+          const cs = getComputedStyle(el);
+          return parseFloat(cs.fontWeight) >= 600 || cs.fontWeight === 'bold';
+        }) || leaves[1] || leaves[0] || null;
+      }
+      if (nameEl) nameEl.textContent = entry.name;
+      // Tag line: rewrite the price/tag slot under the name — amber
+      // "Delisted", all Steam layout preserved. Clear stray discount /
+      // price fragments so they can't survive next to the tag.
+      const note = document.createElement('span');
+      note.className = 'sds-delisted-note sds-dd-note';
+      note.textContent = tag;
+      let placed = false;
+      const nameParent = nameEl && nameEl.parentElement;
+      if (nameParent) {
+        // Replace every sibling leaf after the name (price, discount,
+        // strikes) with the single tag, preserving the column order.
+        [...nameParent.children].forEach((el) => {
+          if (el !== nameEl) el.remove();
+        });
+        nameParent.appendChild(note);
+        placed = true;
+      }
+      if (!placed) {
+        // Name sits directly in the link: drop every text leaf except
+        // the name, then append the tag under it via a text column.
+        [...a.querySelectorAll('*')].forEach((el) => {
+          if (el.children.length === 0 && el !== nameEl && (el.textContent || '').trim()) el.remove();
+        });
+        const text = document.createElement('span');
+        text.className = 'sds-dropdown-text';
+        if (nameEl && nameEl.parentElement === a) nameEl.remove();
+        text.appendChild(nameEl || document.createTextNode(entry.name));
+        text.appendChild(note);
+        a.appendChild(text);
+      }
+      return a;
+    }
+    const a = document.createElement('a');
+    a.className = DROPDOWN_ROW_CLASS + ' match ds_collapse_flag';
+    a.setAttribute('data-ds-appid', appid);
+    a.dataset.sdsDelisted = '1';
+    a.href = href;
     const img = document.createElement('img');
     img.className = 'sds-dd-img';
     img.src = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appid}/capsule_231x87.jpg`;
@@ -770,20 +837,31 @@
     name.textContent = entry.name;
     const note = document.createElement('span');
     note.className = 'sds-delisted-note sds-dd-note';
-    note.textContent = entry.category === 'Purchase disabled' ? 'Purchase disabled' : 'Delisted';
-    if (panelRow) {
-      // Steam's React rows stack name over price/tag — mirror that;
-      // the legacy rows keep name and tag side by side.
-      const text = document.createElement('span');
-      text.className = 'sds-dropdown-text';
-      text.appendChild(name);
-      text.appendChild(note);
-      a.appendChild(text);
-    } else {
-      a.appendChild(name);
-      a.appendChild(note);
-    }
+    note.textContent = tag;
+    a.appendChild(name);
+    a.appendChild(note);
     return a;
+  }
+
+  // Clone Steam's "Search results" heading (sentence case, same weight
+  // and spacing) and relabel it, so our section heading matches
+  // Steam's instead of the old uppercase small-caps style.
+  function buildDropdownHeading(contents, inLegacy) {
+    const steamHead = [...contents.querySelectorAll('div, span, h2, h3')]
+      .find((el) => (el.textContent || '').trim() === 'Search results');
+    if (steamHead && !inLegacy) {
+      const heading = steamHead.cloneNode(true);
+      heading.className = DROPDOWN_CLASS;
+      heading.removeAttribute('id');
+      heading.textContent = 'Delisted';
+      // The clone may carry Steam's section wrapper; keep it flat by
+      // stripping any element children the heading itself wrapped.
+      return heading;
+    }
+    const heading = document.createElement('div');
+    heading.className = DROPDOWN_CLASS + ' sds-dropdown-heading' + (inLegacy ? '' : ' sds-dd-panel-heading');
+    heading.textContent = 'Delisted';
+    return heading;
   }
 
   async function runDropdown() {
@@ -860,18 +938,19 @@
     if (!contents.isConnected) return;
     const legacyEl = $('#search_suggestion_contents');
     const inLegacy = Boolean(legacyEl && isVisibleEl(legacyEl));
-    const heading = document.createElement('div');
-    heading.className = DROPDOWN_CLASS + ' sds-dropdown-heading' + (inLegacy ? '' : ' sds-dd-panel-heading');
-    heading.textContent = 'Delisted';
+    const heading = buildDropdownHeading(contents, inLegacy);
     // v1.4.4: the delisted section leads the dropdown — it only shows
     // when our best match beats Steam's best, so it sits above Steam's
     // own "Search results" block instead of below "Browse by...".
     // Anchor: the first Steam app link (or its "Search results"
     // heading when there are no links); insert heading + rows just
     // before that anchor's row, inside the same parent.
+    // v1.4.5: rows are clones of Steam's own row, so capture the
+    // template (the first Steam link) before inserting anything.
+    const templateRow = inLegacy ? null : steamLinksIn(contents)[0] || null;
     let inserted = false;
     if (!inLegacy) {
-      const firstLink = steamLinksIn(contents)[0];
+      const firstLink = templateRow;
       let anchor = firstLink;
       if (!anchor) {
         anchor = [...contents.querySelectorAll('div, span, h2, h3')]
@@ -889,13 +968,13 @@
       if (node && parent === contents) {
         parent.insertBefore(heading, node);
         for (const entry of candidates) {
-          parent.insertBefore(buildDropdownRow(entry, true), node);
+          parent.insertBefore(buildDropdownRow(entry, true, templateRow), node);
         }
         inserted = true;
       } else if (contents.firstChild) {
         contents.insertBefore(heading, contents.firstChild);
         for (const entry of candidates) {
-          contents.insertBefore(buildDropdownRow(entry, true), heading.nextSibling);
+          contents.insertBefore(buildDropdownRow(entry, true, templateRow), heading.nextSibling);
         }
         inserted = true;
       }
