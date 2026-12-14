@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.4.3
+// @version      1.4.4
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone. Also appears in the header search dropdown while typing, but only when a delisted match fits the query better than anything Steam suggests.
 // @author       LvSpook
 // @license      MIT
@@ -413,16 +413,29 @@
     .sds-dropdown-row .sds-dd-img { flex: 0 0 auto; width: 120px; height: 45px; object-fit: cover; display: block; }
     .sds-dropdown-row .sds-dd-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sds-dropdown-row .sds-dd-note { flex: 0 0 auto; font-size: 12px; color: #e8a33d; white-space: nowrap; }
-    /* Current React panel: rows are full-width links; keep ours the
-       same so they sit inside the panel instead of collapsing beside
-       Steam's inline rows. */
+    /* Current React panel rows (v1.4.4, matched to Steam's own rows):
+       same grey capsule fill, stacked name-over-tag text block, and
+       capsule image at the row's full height. */
     .sds-dropdown-row.sds-dd-panel-row {
-      width: 100%; box-sizing: border-box; background: rgba(0,0,0,.25);
-      border-radius: 3px; margin: 2px 0;
+      width: 100%; box-sizing: border-box; background: rgba(74, 90, 106, .75);
+      border-radius: 3px; margin: 2px 0; padding: 0; gap: 10px; overflow: hidden;
     }
-    .sds-dropdown-row.sds-dd-panel-row:hover { background: rgba(0,0,0,.5); }
+    .sds-dropdown-row.sds-dd-panel-row:hover { background: #5a6e82; }
+    .sds-dropdown-row.sds-dd-panel-row .sds-dd-img {
+      width: 143px; height: 54px; object-fit: cover;
+    }
+    .sds-dropdown-text {
+      display: flex; flex-direction: column; justify-content: center;
+      flex: 1 1 auto; min-width: 0; padding: 4px 0;
+    }
+    .sds-dropdown-row.sds-dd-panel-row .sds-dd-name {
+      color: #fff; font-size: 15px; font-weight: 600; line-height: 1.25;
+    }
+    .sds-dropdown-row.sds-dd-panel-row .sds-dd-note {
+      font-size: 12px; color: #e8a33d; margin-top: 2px; align-self: flex-start;
+    }
     .sds-dropdown-heading.sds-dd-panel-heading {
-      border-top: 1px solid rgba(255,255,255,.15); margin-top: 6px; padding-top: 8px;
+      border-top: none; margin-top: 4px; padding: 6px 10px 8px; color: #c7d5e0;
     }
   `;
 
@@ -755,11 +768,21 @@
     const name = document.createElement('span');
     name.className = 'match_name sds-dd-name';
     name.textContent = entry.name;
-    a.appendChild(name);
     const note = document.createElement('span');
     note.className = 'sds-delisted-note sds-dd-note';
     note.textContent = entry.category === 'Purchase disabled' ? 'Purchase disabled' : 'Delisted';
-    a.appendChild(note);
+    if (panelRow) {
+      // Steam's React rows stack name over price/tag — mirror that;
+      // the legacy rows keep name and tag side by side.
+      const text = document.createElement('span');
+      text.className = 'sds-dropdown-text';
+      text.appendChild(name);
+      text.appendChild(note);
+      a.appendChild(text);
+    } else {
+      a.appendChild(name);
+      a.appendChild(note);
+    }
     return a;
   }
 
@@ -840,18 +863,41 @@
     const heading = document.createElement('div');
     heading.className = DROPDOWN_CLASS + ' sds-dropdown-heading' + (inLegacy ? '' : ' sds-dd-panel-heading');
     heading.textContent = 'Delisted';
-    // Insert just above Steam's "Advanced Search" footer when the
-    // current React panel is in play (its visible bottom anchor);
-    // fall back to appending to the panel/legacy box.
+    // v1.4.4: the delisted section leads the dropdown — it only shows
+    // when our best match beats Steam's best, so it sits above Steam's
+    // own "Search results" block instead of below "Browse by...".
+    // Anchor: the first Steam app link (or its "Search results"
+    // heading when there are no links); insert heading + rows just
+    // before that anchor's row, inside the same parent.
     let inserted = false;
     if (!inLegacy) {
-      for (const el of contents.querySelectorAll('a, button, div, span')) {
-        if ((el.textContent || '').trim() === 'Advanced Search' && el.parentElement) {
-          el.parentElement.insertBefore(heading, el);
-          for (const entry of candidates) el.parentElement.insertBefore(buildDropdownRow(entry, true), el);
-          inserted = true;
-          break;
+      const firstLink = steamLinksIn(contents)[0];
+      let anchor = firstLink;
+      if (!anchor) {
+        anchor = [...contents.querySelectorAll('div, span, h2, h3')]
+          .find((el) => (el.textContent || '').trim() === 'Search results');
+      }
+      // Steam wraps each row: <row wrapper><a>…</a></row wrapper> or
+      // <a><div>…</div></a>. Walk up to the child of `contents` (or of
+      // the heading's parent) that holds the anchor, so we land as a
+      // sibling ahead of Steam's first results block.
+      let node = anchor;
+      while (node && node.parentElement && node.parentElement !== contents) {
+        node = node.parentElement;
+      }
+      const parent = (node && node.parentElement) || contents;
+      if (node && parent === contents) {
+        parent.insertBefore(heading, node);
+        for (const entry of candidates) {
+          parent.insertBefore(buildDropdownRow(entry, true), node);
         }
+        inserted = true;
+      } else if (contents.firstChild) {
+        contents.insertBefore(heading, contents.firstChild);
+        for (const entry of candidates) {
+          contents.insertBefore(buildDropdownRow(entry, true), heading.nextSibling);
+        }
+        inserted = true;
       }
     }
     if (!inserted) {
