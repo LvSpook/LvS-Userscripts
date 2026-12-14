@@ -5,6 +5,15 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.4.4
+
+Dropdown delisted rows now match Steam's own rows and lead the panel:
+restyled to Steam's grey capsule rows (capsule image filling the left
+block, white name over a small amber tag) and moved to the top of the
+header dropdown, above Steam's "Search results" block — since the
+section only appears when our best match beats Steam's best, the best
+match now comes first. The search-page results section is unchanged.
+
 ### What's New in v1.4.3
 
 Fixed the dropdown rows being appended to Steam's hidden legacy
