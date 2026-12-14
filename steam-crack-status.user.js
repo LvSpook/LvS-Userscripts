@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Crack Status
 // @namespace    https://github.com/LvSpook
-// @version      2.2.2
+// @version      2.3.0
 // @description  Adds a Steam-styled crack / protection status button to game pages. Click it for status details and the game's CS.RIN.RU topic.
 // @author       LvSpook
 // @license      MIT
@@ -16,6 +16,7 @@
 // @connect      crackwatcher.com
 // @connect      crackrelease.com
 // @connect      cs.rin.ru
+// @connect      online-fix.me
 // @connect      store.steampowered.com
 // @connect      r.jina.ai
 // @grant        GM_addStyle
@@ -57,9 +58,110 @@
       + '&terms=all&author=&sc=1&sf=all&sk=t&sd=d&sr=topics&st=0&ch=300&t=0&submit=Search';
   }
   function extraLinks(appId, data, title) {
-    return [
+    const links = [
       { label: 'CS.RIN.RU — game topic', href: (data && data.rinUrl) || rinSearchUrl(title), primary: true },
     ];
+    // v2.3.0: Online-Fix button only when a confident page was found
+    // (background search — see fetchOnlineFix). Official-server entries
+    // (/games/officialservers/) get their own label so the panel says
+    // exactly what Online-Fix categorizes, nothing more.
+    if (data && data.onlineFix && data.onlineFix.url) {
+      links.push({
+        label: data.onlineFix.official ? 'Online-Fix — official servers' : 'Online-Fix — game page',
+        href: data.onlineFix.url,
+      });
+    }
+    return links;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Online-Fix lookup (v2.3.0)                                          */
+  /*                                                                     */
+  /* Answers "is there an Online-Fix page for this game, and is it in   */
+  /* their official-servers category?" — the signal we CAN make         */
+  /* honestly: Online-Fix files official-server fixes under              */
+  /* /games/officialservers/, everything else under its genre folder.  */
+  /*                                                                     */
+  /* No JSON API exists, so this searches their DLE search form         */
+  /* (GET /index.php?do=search&subaction=search&story=<query>, verified */
+  /* live) and strictly matches the result slug against the game title  */
+  /* — same discipline as fetchRinTopic: a result only counts when its  */
+  /* slug, normalized, EQUALS the game's normalized title (or contains  */
+  /* it with the slug slightly longer, e.g. a subtitle Online-Fix kept).*/
+  /* Loose token overlap is NOT accepted: wrong-game links are worse    */
+  /* than "Not found".                                                   */
+  /*                                                                     */
+  /* Result shape: null (no confident match / error) or                 */
+  /*   { url, official: boolean, slug }                                  */
+  /* `official` is true iff the category segment is "officialservers".  */
+  /* Cached as data.onlineFix on the status entry (null = checked, no   */
+  /* match) so repeat views need no network. Runs for cracked/bypass    */
+  /* games only — see kickBackgroundEnrichment.                         */
+  /* ------------------------------------------------------------------ */
+
+  function onlineFixSearchUrl(query) {
+    return 'https://online-fix.me/index.php?do=search&subaction=search&story='
+      + encodeURIComponent(String(query || '').trim());
+  }
+
+  function onlineFixNorm(s) {
+    return String(s || '').toLowerCase()
+      .replace(/[®™©]/g, '')
+      .replace(/['’`]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+  }
+
+  function onlineFixWantedSlugs(title) {
+    const clean = String(title || '').replace(/\s+/g, ' ').trim();
+    const out = [];
+    const push = (v) => { if (v && !out.includes(v)) out.push(v); };
+    // Full title first, then the pre-colon base (Online-Fix drops
+    // subtitles in slugs; Steam titles keep them).
+    push(onlineFixNorm(clean));
+    push(onlineFixNorm(clean.split(':')[0]));
+    // Registered-symbol variant: f1r-25 style slugs.
+    const reg = clean.replace(/[®™©]/g, (c) => (c === '®' ? 'r' : c === '™' ? 'tm' : 'c'));
+    if (reg !== clean) {
+      push(onlineFixNorm(reg));
+      push(onlineFixNorm(reg.split(':')[0]));
+    }
+    return out.filter(Boolean);
+  }
+
+  async function fetchOnlineFix(title) {
+    const wanted = onlineFixWantedSlugs(title);
+    if (!wanted.length) return null;
+    try {
+      const html = await gmGet(onlineFixSearchUrl(wanted[0]));
+      if (!html) return null;
+      // Game links: /games/<category>/<id>-<slug>-po-seti.html
+      const re = /href="(https:\/\/online-fix\.me\/games\/([^"/]+)\/(\d+)-([^"/]+?)-po-seti\.html)"/gi;
+      let best = null;
+      let m;
+      while ((m = re.exec(html)) !== null) {
+        const url = m[1];
+        const category = m[2];
+        const slugNorm = onlineFixNorm(m[4].replace(/-/g, ' '));
+        if (!slugNorm) continue;
+        // Score: exact slug equality wins; a slug that CONTAINS the
+        // wanted title (subtitle kept) is next. Anything else is not
+        // a match — no partial/token credit (see header comment).
+        // Whole-page scan is safe ONLY because of this strictness:
+        // the results page sidebar also links unrelated recent games
+        // (verified live), which strict equality rejects.
+        let score = 0;
+        for (const w of wanted) {
+          if (slugNorm === w) { score = Math.max(score, 100); break; }
+          if (slugNorm.includes(w) && w.length >= 4) score = Math.max(score, 80);
+        }
+        if (score && (!best || score > best.score)) {
+          best = { url, official: category === 'officialservers', slug: m[4], score };
+        }
+      }
+      if (!best) return null;
+      return { url: best.url, official: best.official, slug: best.slug };
+    } catch { return null; }
   }
 
   // Resolve the game's real CS.RIN.RU topic URL. Runs inside the user's
@@ -445,6 +547,19 @@
           const rin = await fetchRinTopic(title).catch(() => null);
           if (rin) { data.rinUrl = rin; changed = true; }
         }
+        // v2.3.0: Online-Fix lookup — cracked/bypass games only (a
+        // protected or DRM-removed game has no fix to find), and only
+        // until it has been answered once ('onlineFix' in data, null
+        // included, means checked). Classify first: corroborators may
+        // have refined readable_status since the entry was cached.
+        if (data && !data.missing && !('onlineFix' in data)) {
+          const k = classify(data).key;
+          if (k === 'cracked' || k === 'bypass') {
+            const of = await fetchOnlineFix(title).catch(() => null);
+            data.onlineFix = of; // null = checked, no confident match
+            changed = true;
+          }
+        }
         if (data && !('pcgwRemovedText' in data)) {
           const protText = String(data.protections || '') + ' ' + String(data.readable_status || '');
           if (/denuvo/i.test(protText) || /crack/i.test(protText)) {
@@ -456,7 +571,8 @@
       // Cache whenever the removal field is now present (resolved or
       // answered "no removal") so the background work runs once, not
       // on every page view. rinUrl-only changes keep the old caching.
-      if (data && !data.missing && (changed || ('pcgwRemovedText' in data))) cacheSet(appId, data);
+      // Online-Fix follows the same rule via data.onlineFix presence.
+      if (data && !data.missing && (changed || ('pcgwRemovedText' in data) || ('onlineFix' in data))) cacheSet(appId, data);
       if (onDone) { try { onDone(data, true); } catch { /* repaint is cosmetic */ } }
     })();
   }
@@ -545,6 +661,16 @@
         if (data && !data.rinUrl) {
           const rin = await fetchRinTopic(title).catch(() => null);
           if (rin) data.rinUrl = rin;
+        }
+        // v2.3.0: fresh (non-cached) entries: same cracked/bypass-only
+        // Online-Fix lookup as the enrichment path, run after the
+        // corroborators above so classify() sees the refined status.
+        if (data && !data.missing && !('onlineFix' in data)) {
+          const k = classify(data).key;
+          if (k === 'cracked' || k === 'bypass') {
+            const of = await fetchOnlineFix(title).catch(() => null);
+            data.onlineFix = of; // null = checked, no confident match
+          }
         }
       } catch { /* corroboration is best-effort */ }
       if (data && !data.missing) cacheSet(appId, data);
@@ -822,7 +948,18 @@
 
   function buildPanel(appId, data, status, title) {
     const days = daysBetween(data.release_date, data.crack_date);
+    // v2.3.0: Online-Fix row — present only when the lookup was
+    // actually run (cracked/bypass). 'onlineFix' in data with null
+    // means checked-and-not-found; absence means never checked (e.g.
+    // a listing-lites entry opened on the game page before the
+    // background check lands) → row omitted rather than guessing.
+    const ofRow = (!data.missing && ('onlineFix' in data))
+      ? ['Online-Fix', data.onlineFix
+        ? (data.onlineFix.official ? 'Official servers (Online-Fix)' : 'Fix page found (Online-Fix)')
+        : 'Not found']
+      : null;
     const rows = data.missing ? [] : [
+      ...(ofRow ? [ofRow] : []),
       ['Status', data.readable_status || status.sub || '—'],
       ['Protection', data.protections || '—'],
       ['Cracked by', englishGroupText(data)],
