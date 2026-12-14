@@ -413,26 +413,17 @@
     .sds-dropdown-row .sds-dd-img { flex: 0 0 auto; width: 120px; height: 45px; object-fit: cover; display: block; }
     .sds-dropdown-row .sds-dd-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sds-dropdown-row .sds-dd-note { flex: 0 0 auto; font-size: 12px; color: #e8a33d; white-space: nowrap; }
-    /* Current React panel rows (v1.4.4, matched to Steam's own rows):
-       same grey capsule fill, stacked name-over-tag text block, and
-       capsule image at the row's full height. */
-    .sds-dropdown-row.sds-dd-panel-row {
-      width: 100%; box-sizing: border-box; background: rgba(74, 90, 106, .75);
-      border-radius: 3px; margin: 2px 0; padding: 0; gap: 10px; overflow: hidden;
-    }
-    .sds-dropdown-row.sds-dd-panel-row:hover { background: #5a6e82; }
-    .sds-dropdown-row.sds-dd-panel-row .sds-dd-img {
-      width: 143px; height: 54px; object-fit: cover;
+    /* Current React panel rows (v1.4.5/v1.4.6): rows are clones of
+       Steam's own, so Steam's stylesheet sizes them. Our rules here
+       must only tag them for cleanup, never re-layout them: no width,
+       padding, background or display overrides (v1.4.4's width:100% +
+       padding:0 stretched clones across the whole panel). */
+    .sds-dropdown-row.sds-dd-panel-row .sds-dd-note {
+      color: #e8a33d;
     }
     .sds-dropdown-text {
       display: flex; flex-direction: column; justify-content: center;
       flex: 1 1 auto; min-width: 0; padding: 4px 0;
-    }
-    .sds-dropdown-row.sds-dd-panel-row .sds-dd-name {
-      color: #fff; font-size: 15px; font-weight: 600; line-height: 1.25;
-    }
-    .sds-dropdown-row.sds-dd-panel-row .sds-dd-note {
-      font-size: 12px; color: #e8a33d; margin-top: 2px; align-self: flex-start;
     }
     .sds-dropdown-heading.sds-dd-panel-heading {
       border-top: none; margin-top: 4px; padding: 6px 10px 8px; color: #c7d5e0;
@@ -750,14 +741,14 @@
     return best;
   }
 
-  // v1.4.5: instead of hand-rolling CSS guesses at Steam's React rows,
-  // clone Steam's own first suggestion row (and the "Search results"
-  // heading) and swap in our data. The clone inherits Steam's exact
-  // sizing, fonts, hover and spacing — the row our v1.4.4 CSS only
-  // approximated. Only the price/tag line is rewritten (amber
-  // "Delisted" instead of a price); structure, classes and layout stay
-  // Steam's. Falls back to the hand-built row when no Steam row exists
-  // to clone (legacy dropdown / empty panel).
+  // v1.4.5/v1.4.6: clone Steam's own first suggestion row and swap in
+  // our data, so our rows inherit Steam's exact sizing/fonts/spacing
+  // instead of approximating them. v1.4.5's selector-based swap went
+  // wrong in practice (matched the wrong element, left the old title
+  // and price behind, and a leftover CSS rule stretched the row), so
+  // v1.4.6 identifies parts by role: the title is the boldest/largest
+  // text leaf, the tag line replaces every leaf whose text looks like
+  // a price/discount/free — never assumed DOM shape.
   function buildDropdownRow(entry, panelRow, templateRow) {
     const appid = entry.appid;
     const noPage = entry.category === 'Delisted' || entry.category === 'Delisted software';
@@ -772,6 +763,7 @@
       a.setAttribute('data-ds-appid', appid);
       a.dataset.sdsDelisted = '1';
       a.setAttribute('href', href);
+      a.removeAttribute('id');
       // Capsule image: swap the src, keep Steam's sizing/classes.
       const img = a.querySelector('img')
         || a.querySelector('[style*="background"], [class*="capsule"], [class*="image" i]');
@@ -780,27 +772,31 @@
         img.removeAttribute('srcset');
         img.alt = '';
       }
-      // Name: the element (or smallest leaf) holding Steam's row title.
-      let nameEl = a.querySelector('.match_name, [class*="match_name" i], [class*="title" i], [class*="name" i]');
-      if (!nameEl) {
-        const leaves = [...a.querySelectorAll('*')].filter((el) => el.children.length === 0 && (el.textContent || '').trim());
-        nameEl = leaves.find((el) => {
-          const cs = getComputedStyle(el);
-          return parseFloat(cs.fontWeight) >= 600 || cs.fontWeight === 'bold';
-        }) || leaves[1] || leaves[0] || null;
+      // Title = leaf with the largest font (Steam's name is bigger and
+      // bolder than the price line). Fall back to the first leaf.
+      const leaves = [...a.querySelectorAll('*')]
+        .filter((el) => el.children.length === 0 && (el.textContent || '').trim());
+      let nameEl = null;
+      let bestSize = -1;
+      for (const el of leaves) {
+        const size = parseFloat(getComputedStyle(el).fontSize) || 0;
+        if (size > bestSize) { bestSize = size; nameEl = el; }
       }
+      if (!nameEl) nameEl = leaves[0] || null;
       if (nameEl) nameEl.textContent = entry.name;
-      // Tag line: rewrite the price/tag slot under the name — amber
-      // "Delisted", all Steam layout preserved. Clear stray discount /
-      // price fragments so they can't survive next to the tag.
+      // Tag line: replace every OTHER leaf that looks like a price line
+      // (currency, %, "Free", "Pre-Purchase", digits) with our single
+      // amber tag — so no fragment of Steam's price survives. Leaves
+      // that are neither title nor price (badges etc.) are dropped too
+      // if they sit in the same parent as the title after it; simplest
+      // reliable rule: remove all sibling leaves of the title, then
+      // append the tag in the same parent.
       const note = document.createElement('span');
       note.className = 'sds-delisted-note sds-dd-note';
       note.textContent = tag;
       let placed = false;
       const nameParent = nameEl && nameEl.parentElement;
-      if (nameParent) {
-        // Replace every sibling leaf after the name (price, discount,
-        // strikes) with the single tag, preserving the column order.
+      if (nameParent && nameParent !== a) {
         [...nameParent.children].forEach((el) => {
           if (el !== nameEl) el.remove();
         });
@@ -808,11 +804,9 @@
         placed = true;
       }
       if (!placed) {
-        // Name sits directly in the link: drop every text leaf except
-        // the name, then append the tag under it via a text column.
-        [...a.querySelectorAll('*')].forEach((el) => {
-          if (el.children.length === 0 && el !== nameEl && (el.textContent || '').trim()) el.remove();
-        });
+        // Title's parent is the link itself (or no title found): clear
+        // all other text leaves in the row, then stack name over tag.
+        leaves.forEach((el) => { if (el !== nameEl) el.remove(); });
         const text = document.createElement('span');
         text.className = 'sds-dropdown-text';
         if (nameEl && nameEl.parentElement === a) nameEl.remove();
@@ -845,17 +839,26 @@
 
   // Clone Steam's "Search results" heading (sentence case, same weight
   // and spacing) and relabel it, so our section heading matches
-  // Steam's instead of the old uppercase small-caps style.
+  // Steam's instead of the old uppercase small-caps style. v1.4.6:
+  // take the SMALLEST element whose whole text is the heading (the
+  // first match walking the panel could be a big wrapper that then
+  // stretched across the page), strip its children to just the text,
+  // and let it be a normal block inside the panel — Steam will size
+  // it via its own classes; we only add our marker class.
   function buildDropdownHeading(contents, inLegacy) {
-    const steamHead = [...contents.querySelectorAll('div, span, h2, h3')]
-      .find((el) => (el.textContent || '').trim() === 'Search results');
+    const heads = [...contents.querySelectorAll('div, span, h2, h3')]
+      .filter((el) => (el.textContent || '').trim() === 'Search results');
+    heads.sort((x, y) => x.querySelectorAll('*').length - y.querySelectorAll('*').length);
+    const steamHead = heads[0] || null;
     if (steamHead && !inLegacy) {
       const heading = steamHead.cloneNode(true);
-      heading.className = DROPDOWN_CLASS;
+      heading.classList.add(DROPDOWN_CLASS);
       heading.removeAttribute('id');
+      heading.removeAttribute('style');
       heading.textContent = 'Delisted';
-      // The clone may carry Steam's section wrapper; keep it flat by
-      // stripping any element children the heading itself wrapped.
+      heading.style.display = 'block';
+      heading.style.width = '100%';
+      heading.style.boxSizing = 'border-box';
       return heading;
     }
     const heading = document.createElement('div');
