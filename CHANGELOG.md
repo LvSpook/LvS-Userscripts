@@ -5,6 +5,16 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.4.12
+
+Fixed the header dropdown when Steam itself has no results ("No items
+match your query") but a delisted match exists: our rows previously
+appeared above Steam's "Search results" heading, didn't respond to
+clicks, and flashed whenever the cursor hovered them. They now sit
+under the heading like Steam's own rows, matching its layout, and
+re-renders that wouldn't change anything leave them untouched instead
+of rebuilding them under the cursor.
+
 ### What's New in v1.4.11
 
 Inset the amber tag and "Community hub" link from the right edge of
