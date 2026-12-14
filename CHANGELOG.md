@@ -5,6 +5,19 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.2.1
+
+- **Rows link where the game actually lives.** "Purchase disabled"
+  games (store page still up — F1 2018, F1 22, …) link to their store
+  page and are tagged as such; plain "Delisted" games (no store page
+  any more — F1 2013, F1 2010, F1 Chequered Flag, …) link straight to
+  their Steam Community hub instead of a dead store URL. Every row
+  keeps the "Community hub" shortcut too.
+- **Index URL fixed:** the slashless `steam-tracker.com/api?...` form
+  301-redirects, which can break Tampermonkey's fetch — rows silently
+  never appeared. Now uses the canonical `/api/?...` form directly.
+  (Data and matching were verified fine; this was purely the fetch.)
+
 ### What's New in v1.2.0
 
 Every delisted row now also carries a **"Community hub"** shortcut

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.2.0
+// @version      1.2.1
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone.
 // @author       Luke V
 // @license      MIT
@@ -51,7 +51,10 @@
   // has purged the app's art, and there's no release date/platform
   // line (the API carries no such fields — and no delist date, so
   // rows just say "Delisted").
-  const INDEX_URL = 'https://steam-tracker.com/api?action=GetAppList';
+  // Trailing slash matters: the no-slash form 301-redirects, and
+  // Tampermonkey's GM_xmlhttpRequest can choke on that redirect
+  // (cross-host / blocked), which made rows silently never appear.
+  const INDEX_URL = 'https://steam-tracker.com/api/?action=GetAppList';
   const MAX_RESULTS = 10; // delisted rows appended per search
   const CANDIDATE_CAP = 24; // top ranked matches considered (all checks are local — see run())
 
@@ -193,7 +196,7 @@
       if (!r || !r.appid || !r.name) continue;
       if (!KEEP_CATEGORIES.has(String(r.category || ''))) continue;
       if (!KEEP_TYPES.has(String(r.type || '').toLowerCase())) continue;
-      entries.push({ appid: String(r.appid), name: String(r.name) });
+      entries.push({ appid: String(r.appid), name: String(r.name), category: String(r.category || '') });
     }
     return entries;
   }
@@ -278,7 +281,13 @@
     a.dataset.dsAppid = appid; // dataset name: data-ds-appid (so sibling scripts still see it)
     a.dataset.sdsDelisted = '1';
     a.setAttribute('data-ds-appid', appid);
-    a.href = `https://store.steampowered.com/app/${appid}/${storeSlug(entry.name)}/`;
+    // "Delisted" = no store page any more: link the hub (it usually
+    // still exists and the build stays installable). "Purchase
+    // disabled" and everything else kept: the store page is still up.
+    const isDelistedNoPage = entry.category === 'Delisted' || entry.category === 'Delisted software';
+    a.href = isDelistedNoPage
+      ? `https://steamcommunity.com/app/${appid}/`
+      : `https://store.steampowered.com/app/${appid}/${storeSlug(entry.name)}/`;
     a.setAttribute('data-search-page', '1');
     a.setAttribute('data-gpnav', 'item');
 
@@ -324,12 +333,15 @@
     price.className = 'search_price_discount_combined responsive_secondrow sds-price-slot';
     const delisted = document.createElement('span');
     delisted.className = 'sds-delisted-note';
-    delisted.textContent = 'Delisted'; // tracker API carries no delist date
+    // Mirror the tracker category: "Purchase disabled" games still
+    // have a store page; plain "Delisted" ones don't (row links hub).
+    delisted.textContent = entry.category === 'Purchase disabled' ? 'Purchase disabled' : 'Delisted'; // tracker API carries no delist date
     price.appendChild(delisted);
 
-    // "Community hub" shortcut: many delisted games have no reachable
-    // store page but still have a community hub (and an installable
-    // build), e.g. steamcommunity.com/app/<appid>. A nested <a> inside
+    // "Community hub" shortcut: handy for every row (and the only
+    // working link for Purchase-disabled games whose store page is
+    // up but the hub is the useful page) — steamcommunity.com/app/
+    // <appid>. A nested <a> inside
     // the row's own <a> is invalid HTML and browsers break it apart,
     // so this is a span acting as a link — clicks are stopped from
     // bubbling into the row link and the hub is opened explicitly.
