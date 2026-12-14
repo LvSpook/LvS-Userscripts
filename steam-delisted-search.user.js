@@ -1,0 +1,424 @@
+// ==UserScript==
+// @name         Steam Delisted Search
+// @namespace    https://github.com/LvSpook
+// @version      1.0.0
+// @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page.
+// @author       Luke V
+// @license      MIT
+// @downloadURL  https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-delisted-search.user.js
+// @updateURL    https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-delisted-search.user.js
+// @match        https://store.steampowered.com/search*
+// @match        https://store.steampowered.com/search/*
+// @connect      github.com
+// @connect      store.steampowered.com
+// @grant        GM_addStyle
+// @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_registerMenuCommand
+// @run-at       document-idle
+// @noframes
+// ==/UserScript==
+
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------ */
+  /* Config                                                              */
+  /* ------------------------------------------------------------------ */
+
+  // Daily-refreshed list of apps Steam no longer lists, published by the
+  // KevinBatdorf/steam-api project as a GitHub release asset
+  // (appid,name,last_listed). Steam's own app list drops delisted apps,
+  // and SteamDB has no public API, so this external index is the source
+  // of truth for "which appids are delisted" — Steam itself is only
+  // asked about the handful of candidates that match a search.
+  const DATA_URL = 'https://github.com/KevinBatdorf/steam-api/releases/download/data/delisted.csv.gz';
+  const INDEX_CACHE_KEY = 'sds_delisted_index_v1'; // {ts, entries:[{appid,name,lastListed}]}
+  const INDEX_TTL_MS = 24 * 60 * 60 * 1000;
+  const MAX_RESULTS = 10; // delisted rows appended per search
+  const KEEP_TYPES = new Set(['game', 'software']); // skip DLC/soundtracks/videos
+
+  // Injected section header ids, so repeat runs (pagination, filter
+  // changes) replace rather than duplicate.
+  const SECTION_CLASS = 'sds-delisted-section';
+  const HEADING_ID = 'sds-delisted-heading';
+
+  /* ------------------------------------------------------------------ */
+  /* Helpers                                                             */
+  /* ------------------------------------------------------------------ */
+
+  const $ = (s, r = document) => r.querySelector(s);
+
+  function normalizeTitle(s) {
+    return String(s || '')
+      .toLowerCase()
+      .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/&/g, ' and ')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  // "Forza Horizon 4" -> search tokens. Steam search is loose ("forza
+  // horizon" finds FH4); we mirror that: a candidate matches when every
+  // query token appears in its title, OR the full normalized query is
+  // contained in the title. Single-token queries require the token to
+  // be a whole word (or the start of the title) so "car" doesn't match
+  // every "Carnival..." in the list.
+  function titleMatches(query, name) {
+    const q = normalizeTitle(query);
+    const n = normalizeTitle(name);
+    if (!q || !n) return false;
+    const qTokens = q.split(' ').filter(Boolean);
+    const nTokens = new Set(n.split(' ').filter(Boolean));
+    if (qTokens.length === 1) {
+      // Single token: whole-word match only, and either the title's
+      // first word or a distinctive (long-ish) word — otherwise "car"
+      // matches inside "Carnival" and every "X" matches every "X2...XX".
+      const t = qTokens[0];
+      if (!nTokens.has(t)) return false;
+      return n.startsWith(t) || t.length >= 5;
+    }
+    if (n.includes(q)) return true;
+    // Multi-token: searching "forza horizon" should find "Forza Horizon
+    // 4" even if word order differs; every token must appear (whole
+    // word, or as a substring for short tokens like "4").
+    return qTokens.every((t) => nTokens.has(t) || n.includes(t));
+  }
+
+  // Rank: exact title first, then titles starting with the query, then
+  // shorter names (closer to the query), then most recently delisted.
+  function rankMatch(entry, query) {
+    const q = normalizeTitle(query);
+    const n = normalizeTitle(entry.name);
+    if (n === q) return 0;
+    if (n.startsWith(q)) return 1;
+    if (n.includes(q)) return 2;
+    return 3;
+  }
+
+  function fmtDelistedDate(iso) {
+    const d = new Date(String(iso || '').slice(0, 10));
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+  }
+
+  function gmGet(url, binary) {
+    return new Promise((resolve, reject) => {
+      GM_xmlhttpRequest({
+        method: 'GET', url, timeout: 30000, responseType: binary ? 'blob' : undefined,
+        onload: (r) => (r.status >= 200 && r.status < 300 ? resolve(r.response) : reject(new Error('HTTP ' + r.status))),
+        onerror: reject, ontimeout: () => reject(new Error('timeout')),
+      });
+    });
+  }
+
+  async function gunzipText(blob) {
+    // DecompressionStream is built into modern Chrome/Edge/Brave; fall
+    // back to a plain-text read so an odd browser still gets v1 working
+    // if the asset ever ships uncompressed.
+    try {
+      const stream = blob.stream().pipeThrough(new DecompressionStream('gzip'));
+      const buf = await new Response(stream).arrayBuffer();
+      return new TextDecoder('utf-8').decode(buf);
+    } catch {
+      return await blob.text();
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Delisted index (appid,name,last_listed)                             */
+  /* ------------------------------------------------------------------ */
+
+  function parseCsv(text) {
+    // The published CSV is simple: appid,name,last_listed with names
+    // quoted only when they contain commas. Handle quoted names with
+    // embedded commas properly rather than splitting naively.
+    const entries = [];
+    const lines = String(text || '').split(/\r?\n/);
+    for (let i = 1; i < lines.length; i++) { // line 0 is the header
+      const line = lines[i];
+      if (!line) continue;
+      const m = line.match(/^(\d+),([\s\S]*)$/);
+      if (!m) continue;
+      const appid = m[1];
+      let rest = m[2];
+      let name = '';
+      if (rest.startsWith('"')) {
+        // quoted name: read to the closing quote ("" = escaped quote)
+        let j = 1, out = '';
+        while (j < rest.length) {
+          if (rest[j] === '"') {
+            if (rest[j + 1] === '"') { out += '"'; j += 2; continue; }
+            j++; break;
+          }
+          out += rest[j++];
+        }
+        name = out;
+        rest = rest.slice(j).replace(/^,/, '');
+      } else {
+        const cut = rest.lastIndexOf(',');
+        name = cut >= 0 ? rest.slice(0, cut) : rest;
+        rest = cut >= 0 ? rest.slice(cut + 1) : '';
+      }
+      entries.push({ appid, name: name.trim(), lastListed: String(rest || '').trim() });
+    }
+    return entries;
+  }
+
+  async function loadIndex() {
+    try {
+      const cached = JSON.parse(GM_getValue(INDEX_CACHE_KEY, '') || 'null');
+      if (cached && Array.isArray(cached.entries) && Date.now() - cached.ts < INDEX_TTL_MS) {
+        return cached.entries;
+      }
+    } catch { /* stale cache shape — refetch */ }
+
+    const blob = await gmGet(DATA_URL, true);
+    const text = await gunzipText(blob);
+    const entries = parseCsv(text);
+    if (!entries.length) throw new Error('empty delisted index');
+    try { GM_setValue(INDEX_CACHE_KEY, JSON.stringify({ ts: Date.now(), entries })); } catch { /* private mode — non-fatal */ }
+    return entries;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Steam appdetails (only for the few matching candidates)             */
+  /* ------------------------------------------------------------------ */
+
+  async function fetchAppDetails(appids) {
+    // appdetails still answers for many delisted apps (FH4 returns full
+    // data). Steam currently rejects batched multi-appid calls with
+    // 400/null, so fetch one appid at a time (filters=basic keeps the
+    // payload light) with a small concurrency cap. Entries with
+    // success:false are dead (fully removed) and get skipped; one
+    // failed request must not sink the whole section.
+    const out = {};
+    let next = 0;
+    async function worker() {
+      while (next < appids.length) {
+        const id = String(appids[next++]);
+        try {
+          const url = 'https://store.steampowered.com/api/appdetails?appids=' + encodeURIComponent(id)
+            + '&filters=basic&cc=' + encodeURIComponent(storeCountry()) + '&l=english';
+          const json = JSON.parse(await gmGet(url, false));
+          const row = json && json[id];
+          if (row && row.success && row.data) out[id] = row.data;
+        } catch { /* skip this candidate */ }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(4, appids.length) }, worker));
+    return out;
+  }
+
+  function storeCountry() {
+    // Steam puts the store country in a cookie (e.g. "US"); reuse it so
+    // prices/availability behave, defaulting to US like the rest of the
+    // store defaults for logged-out visitors.
+    const m = document.cookie.match(/(?:^|;\s*)steamCountry=([^;]+)/);
+    return m ? decodeURIComponent(m[1].split('%')[0]) : 'US';
+  }
+
+  function storeSlug(name) {
+    // CSS id-safe-ish slug for the store URL path segment; Steam treats
+    // the slug as cosmetic and redirects by appid, so "Game" is fine,
+    // but a real slug keeps links looking native.
+    return String(name || 'Game').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'Game';
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Row building — mirrors a native search_result_row                   */
+  /* ------------------------------------------------------------------ */
+
+  function buildRow(entry, data) {
+    const appid = entry.appid;
+    const a = document.createElement('a');
+    a.className = 'search_result_row ds_collapse_flag sds-delisted-row';
+    a.dataset.dsAppid = appid; // dataset name: data-ds-appid (so sibling scripts still see it)
+    a.dataset.sdsDelisted = '1';
+    a.setAttribute('data-ds-appid', appid);
+    a.href = `https://store.steampowered.com/app/${appid}/${storeSlug(data.name || entry.name)}/`;
+    a.setAttribute('data-search-page', '1');
+    a.setAttribute('data-gpnav', 'item');
+
+    const capsule = document.createElement('div');
+    capsule.className = 'search_capsule';
+    const img = document.createElement('img');
+    // Steam's own CDN pattern: still resolves for delisted apps.
+    img.src = data.capsule_image
+      || `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appid}/capsule_231x87.jpg`;
+    img.alt = '';
+    capsule.appendChild(img);
+    a.appendChild(capsule);
+
+    const combined = document.createElement('div');
+    combined.className = 'responsive_search_name_combined';
+
+    const nameBox = document.createElement('div');
+    nameBox.className = 'search_name ellipsis';
+    const title = document.createElement('span');
+    title.className = 'title';
+    title.textContent = data.name || entry.name;
+    nameBox.appendChild(title);
+    combined.appendChild(nameBox);
+
+    const platforms = document.createElement('div');
+    platforms.className = 'search_platforms';
+    const p = (data.platforms || {});
+    const mkPlat = (cls) => { const s = document.createElement('span'); s.className = 'platform_img ' + cls; return s; };
+    if (p.windows) platforms.appendChild(mkPlat('win'));
+    if (p.mac) platforms.appendChild(mkPlat('mac'));
+    if (p.linux) platforms.appendChild(mkPlat('linux'));
+    combined.appendChild(platforms);
+
+    const released = document.createElement('div');
+    released.className = 'search_released responsive_secondrow';
+    released.textContent = (data.release_date && data.release_date.date) || '';
+    combined.appendChild(released);
+
+    const delisted = document.createElement('div');
+    delisted.className = 'sds-delisted-note responsive_secondrow';
+    const when = fmtDelistedDate(entry.lastListed);
+    delisted.textContent = when ? `Delisted · since ${when}` : 'Delisted';
+    combined.appendChild(delisted);
+
+    a.appendChild(combined);
+    return a;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Injection                                                           */
+  /* ------------------------------------------------------------------ */
+
+  const STYLES = `
+    .sds-delisted-heading {
+      margin: 18px 0 8px; padding: 6px 10px;
+      font-size: 13px; letter-spacing: .04em; text-transform: uppercase;
+      color: #c7d5e0; background: rgba(42,71,94,.35);
+      border-left: 3px solid #e8a33d;
+    }
+    .sds-delisted-note {
+      margin-top: 4px; font-size: 12px; color: #e8a33d;
+    }
+    .sds-delisted-row { position: relative; }
+  `;
+
+  function clearSection(container) {
+    container.querySelectorAll('.' + SECTION_CLASS).forEach((el) => el.remove());
+  }
+
+  async function run(query) {
+    const container = $('#search_resultsRows');
+    if (!container) return;
+    clearSection(container);
+    if (!query) return;
+
+    let entries;
+    try {
+      entries = await loadIndex();
+    } catch (err) {
+      console.warn('[Steam Delisted Search] index load failed', err);
+      return;
+    }
+
+    // Already-visible appids (normal results) must never be duplicated.
+    const visible = new Set(
+      [...container.querySelectorAll('[data-ds-appid]')]
+        .map((el) => el.getAttribute('data-ds-appid')).filter(Boolean),
+    );
+
+    const candidates = entries
+      .filter((e) => e.appid && !visible.has(e.appid) && titleMatches(query, e.name))
+      .sort((x, y) => rankMatch(x, query) - rankMatch(y, query)
+        || String(y.lastListed).localeCompare(String(x.lastListed))
+        || x.name.localeCompare(y.name))
+      .slice(0, MAX_RESULTS * 2); // headroom: some candidates' appdetails will fail or be DLC
+
+    if (!candidates.length) return;
+
+    let details;
+    try {
+      details = await fetchAppDetails(candidates.map((c) => c.appid));
+    } catch (err) {
+      console.warn('[Steam Delisted Search] appdetails failed', err);
+      return;
+    }
+
+    const kept = candidates
+      .map((c) => ({ entry: c, data: details[String(c.appid)] }))
+      .filter(({ data }) => data && KEEP_TYPES.has(String(data.type || '').toLowerCase()))
+      .slice(0, MAX_RESULTS);
+
+    if (!kept.length) return;
+
+    const heading = document.createElement('div');
+    heading.className = SECTION_CLASS + ' sds-delisted-heading';
+    heading.id = HEADING_ID;
+    heading.textContent = 'Delisted matches';
+    container.appendChild(heading);
+    for (const { entry, data } of kept) container.appendChild(buildRow(entry, data));
+  }
+
+  // Steam re-renders #search_resultsRows when the user filters or pages.
+  // Re-run (debounced) so the section follows the current query instead
+  // of lingering on stale results.
+  let timer = null;
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(() => void run(searchTerm()), 250);
+  }
+
+  function searchTerm() {
+    const p = new URLSearchParams(location.search);
+    return (p.get('term') || '').trim();
+  }
+
+  function observe() {
+    const container = $('#search_resultsRows');
+    if (!container) return;
+    const obs = new MutationObserver((muts) => {
+      // Ignore mutations caused by our own injection, or we'd loop.
+      const steamChanged = muts.some((m) =>
+        [...m.addedNodes, ...m.removedNodes].some((n) =>
+          n.nodeType !== 1 || (!n.classList?.contains(SECTION_CLASS) && !n.classList?.contains('sds-delisted-row'))));
+      if (steamChanged) schedule();
+    });
+    obs.observe(container, { childList: true });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Main                                                                */
+  /* ------------------------------------------------------------------ */
+
+  if (typeof GM_addStyle === 'function') GM_addStyle(STYLES);
+
+  if (typeof GM_registerMenuCommand === 'function') {
+    GM_registerMenuCommand('Steam Delisted Search: refresh delisted list', () => {
+      GM_setValue(INDEX_CACHE_KEY, '');
+      location.reload();
+    });
+  }
+
+  const term = searchTerm();
+  if (term) {
+    // Wait for Steam's own results to land before appending, so the
+    // "already visible" check is accurate and we don't fight the
+    // loading spinner.
+    let tries = 0;
+    const iv = setInterval(() => {
+      tries++;
+      const rows = document.querySelectorAll('#search_resultsRows .search_result_row').length;
+      if (rows > 0 || tries > 20) {
+        clearInterval(iv);
+        observe();
+        void run(term);
+      }
+    }, 300);
+  }
+
+  // SPA-style navigation (filter chips, pagination links) pushes new
+  // URLs without a reload — re-run on popstate.
+  window.addEventListener('popstate', schedule);
+})();

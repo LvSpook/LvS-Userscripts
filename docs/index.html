@@ -155,6 +155,41 @@
           </a>
         </div>
       </article>
+
+      <article class="script-card" id="steam-delisted-search">
+        <div class="script-head">
+          <svg class="icon ico" aria-hidden="true"><use href="#i-game"/></svg>
+          <div>
+            <h3>Steam Delisted Search</h3>
+            <p>Makes delisted games findable in Steam search again.</p>
+          </div>
+          <span class="ver">v1.0.0</span>
+        </div>
+        <p>
+          Steam hides delisted games from search entirely, even though their
+          store pages, capsule art and app data still answer at the direct
+          URL. This script checks a daily-updated index of 24k+ delisted
+          apps against your search, verifies the matches against Steam, and
+          appends them to the results under a "Delisted matches" heading —
+          same look as normal rows, tagged "Delisted · since …", linking to
+          the real store page.
+        </p>
+        <ul>
+          <li><strong>Games and software only.</strong> DLC, soundtracks and videos are checked and skipped.</li>
+          <li><strong>No duplicates.</strong> Anything Steam already listed is never repeated — the delisted section only adds what's missing.</li>
+          <li><strong>Search page in v1</strong> — the typing dropdown and category pages come later.</li>
+        </ul>
+        <div class="cta-row script-actions">
+          <a class="btn btn-primary" href="https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-delisted-search.user.js">
+            <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+            Install Steam Delisted Search — one click, auto-updates
+          </a>
+          <a class="btn btn-ghost" href="https://github.com/LvSpook/LvS-Userscripts/blob/main/steam-delisted-search.user.js">
+            Read the source
+            <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg>
+          </a>
+        </div>
+      </article>
     </section>
 
     <section id="install">
@@ -269,6 +304,7 @@
           </thead>
           <tbody>
             <tr><td><code>steam-crack-status.user.js</code></td><td>Steam Crack Status — the first script, at the top level so its raw URL installs directly.</td></tr>
+            <tr><td><code>steam-delisted-search.user.js</code></td><td>Steam Delisted Search — delisted games back in store search results.</td></tr>
             <tr><td><code>README.md</code> · <code>CHANGELOG.md</code></td><td>What each script does, and what changed in each version.</td></tr>
             <tr><td><code>docs/</code></td><td>This page. Add a card here when a script lands.</td></tr>
           </tbody>

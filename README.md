@@ -59,6 +59,53 @@ and a link to the game's CS.RIN.RU topic.
 - Windows only is not a limit here — the script runs wherever Tampermonkey
   does.
 
+## Steam Delisted Search
+
+`steam-delisted-search.user.js` makes delisted Steam games visible on the
+store search page again. Steam hides delisted titles from search entirely,
+but the games themselves still exist: their app data, capsule images and
+store pages all still answer at the direct URL. So when you search the
+store, this script checks a daily-updated index of delisted apps
+(appid, name, date removed) for matches to your search, verifies the best
+few against Steam, and appends them under a "Delisted matches" heading in
+the same style as normal results — tagged "Delisted · since {month year}"
+and linking to the real store page.
+
+### Install
+
+1. Install Tampermonkey or Violentmonkey (same manager as Steam Crack Status).
+2. Open the
+   [raw file](https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-delisted-search.user.js)
+   and accept the install.
+
+### How it works
+
+- **The delisted list is external.** Steam's own app list drops delisted
+  apps, and SteamDB has no public API, so the script uses the
+  KevinBatdorf/steam-api project's daily `delisted.csv` release asset
+  (24k+ apps, refreshed each day, cached locally for 24 hours).
+- **Only matching candidates are checked against Steam.** Search matches
+  come from the index; each candidate's type/name/capsule is then fetched
+  from Steam's public `appdetails` API, and only `game`/`software` entries
+  are shown — DLC, soundtracks and videos are skipped.
+- **Rows look native.** Same classes Steam uses (`search_result_row`,
+  `search_capsule`, `search_name`), Steam CDN capsule art, and a link to
+  the game's normal store page. Already-listed games are never duplicated.
+- **It refreshes itself.** When you change filters on the results page,
+  the delisted section re-runs against the new query.
+
+### Honest limits
+
+- **Search results page only (v1).** The typing search-dropdown and
+  category/tag pages haven't got delisted entries yet — category pages
+  need tag data the delisted index doesn't carry, so adding them there
+  would mean guessing.
+- **A delisted match needs its appdetails to still answer.** Fully
+  removed apps (Steam purged the record) return `success: false` and are
+  skipped, even though they're in the index.
+- Capsule art uses Steam's own CDN pattern by appid; if a game has no
+  capsule it shows a broken image rather than being hidden.
+
 ## Adding a script (contributing conventions)
 
 One script per file, one job per script:

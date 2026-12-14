@@ -3,6 +3,26 @@
 All notable changes to the scripts in this repo are recorded here. Each
 script follows [Semantic Versioning](https://semver.org/).
 
+## Steam Delisted Search
+
+### What's New in v1.0.0
+
+Delisted games show up in Steam search again.
+
+- **Delisted matches on the search page.** Searching the store now also
+  appends matching delisted games under a "Delisted matches" heading,
+  styled like normal results with capsule art, release date, platforms
+  and a "Delisted · since …" tag, linking to the real store page.
+- **Data comes from a daily delisted index.** Steam drops delisted apps
+  from its own lists, so the script reads the KevinBatdorf/steam-api
+  project's daily `delisted.csv` (appid, name, date removed), cached for
+  a day. Each matching candidate is verified against Steam's public
+  appdetails and only games/software are shown — DLC and soundtracks are
+  skipped.
+- **Search-page scope for v1.** The typing dropdown and category pages
+  are not covered yet; category pages would need tag data the index
+  doesn't carry.
+
 ## Steam Crack Status
 
 ### What's New in v2.1.6
