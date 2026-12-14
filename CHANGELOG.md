@@ -5,6 +5,25 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.0.1
+
+The delisted section actually appears now — two bugs hid it in v1.0.0.
+
+- **Download host allowlisted.** The dataset download redirects from
+  github.com to release-assets.githubusercontent.com; that host wasn't
+  in `@connect`, so the script's request was refused and nothing ever
+  loaded. Both hosts are allowlisted now. (jsDelivr was tried as a
+  mirror but it doesn't serve release assets, so the direct GitHub
+  asset stays the source.)
+- **No more self-wiping.** Injected rows wore Steam's own
+  `search_result_row` class, which made the script's watcher think
+  Steam had re-rendered the list and wipe its own section. Rows now
+  carry a script-owned class with cloned styles, so they look the same
+  but the watcher ignores them.
+- **Failures are visible.** If the delisted list can't load, a red
+  warning row says so (with the retry menu command) instead of the
+  script doing nothing silently.
+
 ### What's New in v1.0.0
 
 Delisted games show up in Steam search again.

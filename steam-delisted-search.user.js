@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.0.0
+// @version      1.0.1
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page.
 // @author       Luke V
 // @license      MIT
@@ -10,6 +10,7 @@
 // @match        https://store.steampowered.com/search*
 // @match        https://store.steampowered.com/search/*
 // @connect      github.com
+// @connect      release-assets.githubusercontent.com
 // @connect      store.steampowered.com
 // @grant        GM_addStyle
 // @grant        GM_xmlhttpRequest
@@ -33,8 +34,14 @@
   // and SteamDB has no public API, so this external index is the source
   // of truth for "which appids are delisted" — Steam itself is only
   // asked about the handful of candidates that match a search.
+  // The asset lives behind GitHub's 302 redirect to
+  // release-assets.githubusercontent.com; both hosts are allowlisted
+  // below (v1.0.0 forgot the redirect target, so the download was
+  // refused outright — that's why nothing appeared). jsDelivr was
+  // tried first for v1.0.1 but it only mirrors tracked repo files,
+  // not release assets, so it 404s on this dataset.
   const DATA_URL = 'https://github.com/KevinBatdorf/steam-api/releases/download/data/delisted.csv.gz';
-  const INDEX_CACHE_KEY = 'sds_delisted_index_v1'; // {ts, entries:[{appid,name,lastListed}]}
+  const INDEX_CACHE_KEY = 'sds_delisted_index_v3'; // v3: allowlisted redirect host (github.com + release-assets)
   const INDEX_TTL_MS = 24 * 60 * 60 * 1000;
   const MAX_RESULTS = 10; // delisted rows appended per search
   const KEEP_TYPES = new Set(['game', 'software']); // skip DLC/soundtracks/videos
@@ -108,16 +115,18 @@
     return new Promise((resolve, reject) => {
       GM_xmlhttpRequest({
         method: 'GET', url, timeout: 30000, responseType: binary ? 'blob' : undefined,
-        onload: (r) => (r.status >= 200 && r.status < 300 ? resolve(r.response) : reject(new Error('HTTP ' + r.status))),
+        onload: (r) => (r.status >= 200 && r.status < 300 ? resolve(binary ? r.response : r.responseText) : reject(new Error('HTTP ' + r.status))),
         onerror: reject, ontimeout: () => reject(new Error('timeout')),
       });
     });
   }
 
   async function gunzipText(blob) {
-    // DecompressionStream is built into modern Chrome/Edge/Brave; fall
-    // back to a plain-text read so an odd browser still gets v1 working
-    // if the asset ever ships uncompressed.
+    // The asset is a .csv.gz file served as application/octet-stream,
+    // so the browser does not auto-decompress it; decode explicitly.
+    // DecompressionStream is built into modern Chrome/Edge/Brave; if
+    // it is missing (or the payload was somehow already plain), fall
+    // back to reading the blob as text.
     try {
       const stream = blob.stream().pipeThrough(new DecompressionStream('gzip'));
       const buf = await new Response(stream).arrayBuffer();
@@ -202,7 +211,7 @@
         try {
           const url = 'https://store.steampowered.com/api/appdetails?appids=' + encodeURIComponent(id)
             + '&filters=basic&cc=' + encodeURIComponent(storeCountry()) + '&l=english';
-          const json = JSON.parse(await gmGet(url, false));
+          const json = JSON.parse(await gmGet(url));
           const row = json && json[id];
           if (row && row.success && row.data) out[id] = row.data;
         } catch { /* skip this candidate */ }
@@ -235,7 +244,12 @@
   function buildRow(entry, data) {
     const appid = entry.appid;
     const a = document.createElement('a');
-    a.className = 'search_result_row ds_collapse_flag sds-delisted-row';
+    // Deliberately NOT Steam's search_result_row class: Steam's own
+    // rendering code (and our observer below) treats that class as "a
+    // real result", so wearing it made our re-renders look like Steam
+    // changes and the section wiped itself. Visual parity comes from
+    // cloned selectors in STYLES instead.
+    a.className = 'sds-delisted-row ds_collapse_flag';
     a.dataset.dsAppid = appid; // dataset name: data-ds-appid (so sibling scripts still see it)
     a.dataset.sdsDelisted = '1';
     a.setAttribute('data-ds-appid', appid);
@@ -302,7 +316,18 @@
     .sds-delisted-note {
       margin-top: 4px; font-size: 12px; color: #e8a33d;
     }
-    .sds-delisted-row { position: relative; }
+    /* Mirror Steam's own search_result_row layout so delisted rows are
+       indistinguishable from real results (apart from the amber tag). */
+    .sds-delisted-row {
+      display: flex; align-items: center; gap: 12px;
+      padding: 4px 8px; margin-bottom: 8px;
+      background: linear-gradient(to right, rgba(0,0,0,.35), transparent);
+      position: relative;
+    }
+    .sds-delisted-row .search_capsule { flex: 0 0 auto; width: 231px; max-width: 40%; }
+    .sds-delisted-row .search_capsule img { width: 100%; display: block; }
+    .sds-delisted-row .responsive_search_name_combined { flex: 1 1 auto; min-width: 0; }
+    .sds-delisted-row:hover { background: linear-gradient(to right, rgba(0,0,0,.55), transparent); }
   `;
 
   function clearSection(container) {
@@ -319,13 +344,25 @@
     try {
       entries = await loadIndex();
     } catch (err) {
+      // Visible on purpose: a silent failure here reads as "the script
+      // does nothing", which is exactly how a broken allowlist hid for
+      // a whole version. The menu command retries with a fresh fetch.
       console.warn('[Steam Delisted Search] index load failed', err);
+      const warn = document.createElement('div');
+      warn.className = SECTION_CLASS + ' sds-delisted-heading';
+      warn.style.borderLeftColor = '#c0392b';
+      warn.style.color = '#e8b4b0';
+      warn.textContent = `Couldn’t load the delisted list (${err && err.message ? err.message : 'error'}) — use the menu command “Steam Delisted Search: refresh delisted list” to retry.`;
+      container.appendChild(warn);
       return;
     }
 
-    // Already-visible appids (normal results) must never be duplicated.
+    // Already-visible appids (normal Steam results) must never be
+    // duplicated. Our own injected rows also carry data-ds-appid, so
+    // exclude them explicitly (they are cleared above, but rows can be
+    // mid-flight from a previous run).
     const visible = new Set(
-      [...container.querySelectorAll('[data-ds-appid]')]
+      [...container.querySelectorAll('.search_result_row[data-ds-appid]')]
         .map((el) => el.getAttribute('data-ds-appid')).filter(Boolean),
     );
 
@@ -380,9 +417,11 @@
     if (!container) return;
     const obs = new MutationObserver((muts) => {
       // Ignore mutations caused by our own injection, or we'd loop.
+      // Our rows/heading carry sds classes and no longer wear Steam's
+      // search_result_row class, so this check is reliable now.
       const steamChanged = muts.some((m) =>
         [...m.addedNodes, ...m.removedNodes].some((n) =>
-          n.nodeType !== 1 || (!n.classList?.contains(SECTION_CLASS) && !n.classList?.contains('sds-delisted-row'))));
+          n.nodeType !== 1 || (n.classList && !n.classList.contains(SECTION_CLASS) && !n.classList.contains('sds-delisted-row'))));
       if (steamChanged) schedule();
     });
     obs.observe(container, { childList: true });
@@ -409,7 +448,9 @@
     let tries = 0;
     const iv = setInterval(() => {
       tries++;
-      const rows = document.querySelectorAll('#search_resultsRows .search_result_row').length;
+      // Count Steam's own rows only — our injected rows no longer carry
+      // that class since v1.0.1 (see buildRow).
+      const rows = document.querySelectorAll('#search_resultsRows .search_result_row:not(.sds-delisted-row)').length;
       if (rows > 0 || tries > 20) {
         clearInterval(iv);
         observe();
