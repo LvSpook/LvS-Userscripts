@@ -5,6 +5,17 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Crack Status
 
+### What's New in v2.1.6
+
+Runs on every Steam page now — no more missed URLs.
+
+- **Match patterns cover the whole store and community domains.**
+  Strict per-page patterns kept missing Steam's own URL variants
+  (`/search?term=...` without a trailing slash, etc.), so the script
+  silently never ran there. Game pages still get the full button;
+  every other page gets listing dots wherever game rows appear and
+  otherwise does nothing.
+
 ### What's New in v2.1.5
 
 The listing match patterns were too strict for Steam's own URLs.
