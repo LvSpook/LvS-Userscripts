@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.4.5
+// @version      1.4.7
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone. Also appears in the header search dropdown while typing, but only when a delisted match fits the query better than anything Steam suggests.
 // @author       LvSpook
 // @license      MIT
