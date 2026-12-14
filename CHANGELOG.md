@@ -5,6 +5,15 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Crack Status
 
+### What's New in v2.1.5
+
+The listing match patterns were too strict for Steam's own URLs.
+
+- **Search/wishlist/games pages without a trailing slash** (e.g.
+  `/search?term=...`) didn't match the `@match .../search/*` patterns,
+  so the script never ran there at all — no dots, no errors. The match
+  patterns now cover both forms.
+
 ### What's New in v2.1.4
 
 Listing dots got a fast path, and updates check against GitHub directly again.
