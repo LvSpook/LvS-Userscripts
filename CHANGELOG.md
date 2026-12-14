@@ -5,6 +5,15 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.4.1
+
+Fixed the header dropdown never appearing: Steam now renders its
+search box in React after the page loads (and replaced the old
+suggestion panel), so the script now keeps watch for the search box,
+re-wires itself when Steam swaps it, and appends to the current
+dropdown panel as well as the legacy one. No change to results-page
+behaviour.
+
 ### What's New in v1.4.0
 
 Delisted games now also appear in the header search dropdown while you

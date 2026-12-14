@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.4.0
+// @version      1.4.1
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone. Also appears in the header search dropdown while typing, but only when a delisted match fits the query better than anything Steam suggests.
 // @author       LvSpook
 // @license      MIT
@@ -413,6 +413,17 @@
     .sds-dropdown-row .sds-dd-img { flex: 0 0 auto; width: 120px; height: 45px; object-fit: cover; display: block; }
     .sds-dropdown-row .sds-dd-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sds-dropdown-row .sds-dd-note { flex: 0 0 auto; font-size: 12px; color: #e8a33d; white-space: nowrap; }
+    /* Current React panel: rows are full-width links; keep ours the
+       same so they sit inside the panel instead of collapsing beside
+       Steam's inline rows. */
+    .sds-dropdown-row.sds-dd-panel-row {
+      width: 100%; box-sizing: border-box; background: rgba(0,0,0,.25);
+      border-radius: 3px; margin: 2px 0;
+    }
+    .sds-dropdown-row.sds-dd-panel-row:hover { background: rgba(0,0,0,.5); }
+    .sds-dropdown-heading.sds-dd-panel-heading {
+      border-top: 1px solid rgba(255,255,255,.15); margin-top: 6px; padding-top: 8px;
+    }
   `;
 
   function clearSection(container) {
@@ -611,10 +622,85 @@
       .forEach((el) => el.remove());
   }
 
-  function buildDropdownRow(entry) {
+  // Steam's header is now React-rendered and its suggestion panel no
+  // longer always uses the legacy #search_suggestion_contents box
+  // (current panel: a "Search results" heading over app links).
+  // Find the input and panel by structure instead of one fixed id:
+  // the input by its stable selectors, the panel as the smallest
+  // nearby container that actually holds Steam's suggestion links
+  // (data-ds-appid, or /app/ hrefs), preferring the legacy box.
+  function findSearchInput() {
+    return $('#store_nav_search_term')
+      || document.querySelector('#searchform input[name="term"], input[name="term"]')
+      || null;
+  }
+
+  function appIdFromLink(el) {
+    const attr = el.getAttribute && el.getAttribute('data-ds-appid');
+    if (attr && /^\d+$/.test(attr)) return attr;
+    const m = String(el.getAttribute && el.getAttribute('href') || '').match(/\/app\/(\d+)/);
+    return m ? m[1] : null;
+  }
+
+  function steamLinksIn(root) {
+    if (!root || !root.querySelectorAll) return [];
+    return [...root.querySelectorAll('a[data-ds-appid], a[href*="/app/"]')]
+      .filter((el) => !el.classList.contains(DROPDOWN_ROW_CLASS) && appIdFromLink(el));
+  }
+
+  function findDropdownPanel(input) {
+    const legacy = $('#search_suggestion_contents');
+    if (legacy) return legacy;
+    if (!input) return null;
+    // Walk up from the input looking for the containing panel.
+    let node = input;
+    for (let i = 0; i < 10 && node; i++) {
+      node = node.parentElement;
+      if (!node) break;
+      if (steamLinksIn(node).length) return node;
+    }
+    // Fall back: a "Search results" heading anywhere near the header.
+    const heads = [...document.querySelectorAll('div, span, h2, h3')]
+      .filter((el) => (el.textContent || '').trim() === 'Search results');
+    for (const h of heads) {
+      let node2 = h;
+      for (let i = 0; i < 8 && node2; i++) {
+        node2 = node2.parentElement;
+        if (node2 && steamLinksIn(node2).length) return node2;
+      }
+    }
+    return null;
+  }
+
+  // A suggestion row's game name: legacy .match_name first, else the
+  // descendant text that ranks best for this query (new rows pack
+  // name + price + badges into one link's text).
+  function steamRowName(row, qNorm) {
+    const named = row.querySelector('.match_name');
+    if (named && named.textContent.trim()) return named.textContent.trim();
+    let best = '';
+    let bestRank = 99;
+    const texts = new Set();
+    texts.add(row.textContent || '');
+    row.querySelectorAll('div, span').forEach((el) => {
+      if (el.children.length === 0) texts.add(el.textContent || '');
+    });
+    for (const t of texts) {
+      const clean = String(t).trim();
+      if (!clean) continue;
+      const r = rankOfName(qNorm, clean);
+      if (r < bestRank || (r === bestRank && clean.length < best.length)) {
+        bestRank = r;
+        best = clean;
+      }
+    }
+    return best;
+  }
+
+  function buildDropdownRow(entry, panelRow) {
     const appid = entry.appid;
     const a = document.createElement('a');
-    a.className = DROPDOWN_ROW_CLASS + ' match ds_collapse_flag';
+    a.className = DROPDOWN_ROW_CLASS + ' match ds_collapse_flag' + (panelRow ? ' sds-dd-panel-row' : '');
     a.setAttribute('data-ds-appid', appid);
     a.dataset.sdsDelisted = '1';
     const noPage = entry.category === 'Delisted' || entry.category === 'Delisted software';
@@ -640,8 +726,8 @@
   async function runDropdown() {
     const myToken = ++ddToken;
     const stale = () => myToken !== ddToken;
-    const input = $('#store_nav_search_term');
-    const contents = $('#search_suggestion_contents');
+    const input = findSearchInput();
+    let contents = findDropdownPanel(input);
     if (!input || !contents) return;
     const query = (input.value || '').trim();
     clearDropdown(contents);
@@ -658,9 +744,11 @@
     if (stale()) return;
 
     // Steam's own suggestions (exclude our rows from earlier passes).
-    const steamRows = [...contents.querySelectorAll('a[data-ds-appid]')]
-      .filter((el) => !el.classList.contains(DROPDOWN_ROW_CLASS));
-    const steamAppids = new Set(steamRows.map((el) => el.getAttribute('data-ds-appid')).filter(Boolean));
+    // Re-find the panel after the index await: React may have swapped
+    // containers while we loaded.
+    contents = findDropdownPanel(input) || contents;
+    const steamRows = steamLinksIn(contents);
+    const steamAppids = new Set(steamRows.map(appIdFromLink).filter(Boolean));
 
     const qNorm = normalizeTitle(query);
     const qTokens = qNorm.split(' ').filter(Boolean);
@@ -690,8 +778,7 @@
     let steamBestRank = 99;
     let steamBestLen = Infinity;
     for (const row of steamRows) {
-      const nm = row.querySelector('.match_name');
-      const text = nm ? nm.textContent : '';
+      const text = steamRowName(row, qNorm);
       const r = rankOfName(qNorm, text);
       const len = String(text || '').length;
       if (r < steamBestRank || (r === steamBestRank && len < steamBestLen)) {
@@ -705,22 +792,47 @@
     if (!beats) return;
     if (stale()) return;
 
+    if (stale()) return;
+    contents = findDropdownPanel(input) || contents;
+    if (!contents.isConnected) return;
+    const inLegacy = Boolean($('#search_suggestion_contents'));
     const heading = document.createElement('div');
-    heading.className = DROPDOWN_CLASS + ' sds-dropdown-heading';
+    heading.className = DROPDOWN_CLASS + ' sds-dropdown-heading' + (inLegacy ? '' : ' sds-dd-panel-heading');
     heading.textContent = 'Delisted';
     contents.appendChild(heading);
-    for (const entry of candidates) contents.appendChild(buildDropdownRow(entry));
+    for (const entry of candidates) contents.appendChild(buildDropdownRow(entry, !inLegacy));
   }
 
   function scheduleDropdown() {
     clearTimeout(ddTimer);
-    ddTimer = setTimeout(() => void runDropdown(), 30);
+    // 30ms debounce, plus a second pass 120ms later: Steam's React
+    // render for a keystroke can land after our first pass and wipe
+    // the append — the delayed pass re-appends on top of final rows.
+    ddTimer = setTimeout(() => {
+      void runDropdown();
+      setTimeout(() => void runDropdown(), 120);
+    }, 30);
   }
 
-  function initDropdown() {
-    const input = $('#store_nav_search_term');
-    const contents = $('#search_suggestion_contents');
+  // Steam now renders the header (including the search box) in React
+  // AFTER page load — at document-idle the input may not exist yet and
+  // can be replaced wholesale on re-render. v1.4.0 looked once, missed
+  // it, and gave up forever (no dropdown results anywhere). So: latch
+  // onto the elements when they appear, re-latch if Steam replaces
+  // them, and ALSO run on a short delay after every Steam re-render so
+  // our append lands after Steam's own rows (a same-tick append got
+  // wiped by Steam's render that followed).
+  let ddWiredInput = null;
+  let ddWiredContents = null;
+  let ddLatchTimer = null;
+
+  function wireDropdown() {
+    const input = findSearchInput();
+    const contents = findDropdownPanel(input);
     if (!input || !contents) return;
+    if (input === ddWiredInput && contents === ddWiredContents) return;
+    ddWiredInput = input;
+    ddWiredContents = contents;
     input.addEventListener('input', scheduleDropdown);
     const obs = new MutationObserver((muts) => {
       // Ignore our own injection, re-run on Steam's re-renders.
@@ -729,7 +841,38 @@
           n.nodeType !== 1 || (n.classList && !n.classList.contains(DROPDOWN_CLASS) && !n.classList.contains(DROPDOWN_ROW_CLASS))));
       if (steamChanged) scheduleDropdown();
     });
-    obs.observe(contents, { childList: true });
+    obs.observe(contents, { childList: true, subtree: true });
+    // Catch up if Steam replaced the box while text was already in it.
+    if ((input.value || '').trim()) scheduleDropdown();
+  }
+
+  function initDropdown() {
+    wireDropdown();
+    // Poll (cheap, stops once wired) + a root observer for replacements
+    // after that: React mounts the header late and can swap it again.
+    let polls = 0;
+    const poll = () => {
+      wireDropdown();
+      polls++;
+      if (ddWiredInput && ddWiredContents) return; // wired: root observer owns replacements
+      if (polls > 200) return; // give up after ~20s (page without search)
+      ddLatchTimer = setTimeout(poll, 100);
+    };
+    ddLatchTimer = setTimeout(poll, 100);
+    // Root observer catches Steam replacing the whole header (or the
+    // panel node). Throttled to ~4 checks/s so page-wide churn
+    // (including our own appends) doesn't turn into constant sweeps;
+    // wireDropdown() itself is a no-op when nothing changed.
+    let rootBusy = false;
+    const rootObs = new MutationObserver(() => {
+      if (rootBusy) return;
+      rootBusy = true;
+      setTimeout(() => {
+        rootBusy = false;
+        wireDropdown();
+      }, 250);
+    });
+    if (document.body) rootObs.observe(document.body, { childList: true, subtree: true });
   }
 
   /* ------------------------------------------------------------------ */
