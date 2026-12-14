@@ -5,6 +5,15 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.4.13
+
+Further fixed the header dropdown flashing on hover and sometimes
+eating clicks: Steam touches the panel when a row is hovered or
+pressed, and re-renders were rebuilding our rows under the cursor.
+Rebuilds are now suppressed while the pointer is over a delisted row
+or holding a press on it, and our own inserts no longer re-trigger
+the panel watcher.
+
 ### What's New in v1.4.12
 
 Fixed the header dropdown when Steam itself has no results ("No items
