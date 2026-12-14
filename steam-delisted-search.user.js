@@ -55,8 +55,9 @@
   // Tampermonkey's GM_xmlhttpRequest can choke on that redirect
   // (cross-host / blocked), which made rows silently never appear.
   const INDEX_URL = 'https://steam-tracker.com/api/?action=GetAppList';
-  const MAX_RESULTS = 10; // delisted rows appended per search
-  const CANDIDATE_CAP = 24; // top ranked matches considered (all checks are local — see run())
+  // No result cap: every match for the search renders (a search for
+  // "f1" alone matches 16 delisted games). All checks are local, so
+  // showing all of them costs nothing extra.
 
   // steam-tracker categories for apps that are gone from the store
   // and were once real games/software. Excluded on purpose:
