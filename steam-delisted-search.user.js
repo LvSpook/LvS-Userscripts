@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.4.12
+// @version      1.4.13
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone. Also appears in the header search dropdown while typing, but only when a delisted match fits the query better than anything Steam suggests.
 // @author       LvSpook
 // @license      MIT
@@ -1092,7 +1092,59 @@
     ddRenderedSig = sig;
   }
 
+  // v1.4.13: while the pointer is down on one of our rows (hover or
+  // mid-click), suppress rebuilds entirely. Steam touches the panel
+  // on hover (active-row highlighting), which used to schedule a
+  // wipe+re-insert under the cursor: flash, and clicks that never
+  // landed. Freeze until pointerup/cancel/leave, then let the
+  // pending run proceed.
+  let ddPointerHeld = false;
+  let ddHeldTimer = null;
+  let ddHeldPending = false;
+  function suppressWhilePointerDown() {
+    ddPointerHeld = true;
+    clearTimeout(ddHeldTimer);
+    // Safety: never stay frozen forever if pointerup is missed.
+    ddHeldTimer = setTimeout(() => releasePointerHold(), 1500);
+  }
+  function releasePointerHold() {
+    ddPointerHeld = false;
+    clearTimeout(ddHeldTimer);
+    if (ddHeldPending) {
+      ddHeldPending = false;
+      scheduleDropdown();
+    }
+  }
+  document.addEventListener('pointerdown', (ev) => {
+    const t = ev.target;
+    if (t && t.closest && t.closest('.' + DROPDOWN_ROW_CLASS)) suppressWhilePointerDown();
+  }, true);
+  // Hover freeze: while the cursor sits on one of our rows, don't
+  // rebuild it — Steam's hover highlighting mutates the panel, and
+  // rebuilding the row under the cursor flashed it and could eat the
+  // click. Release on leave, then run anything pending.
+  document.addEventListener('pointerover', (ev) => {
+    const t = ev.target;
+    if (t && t.closest && t.closest('.' + DROPDOWN_ROW_CLASS)) suppressWhilePointerDown();
+  }, true);
+  document.addEventListener('pointerout', (ev) => {
+    const t = ev.target;
+    if (t && t.closest && t.closest('.' + DROPDOWN_ROW_CLASS) && ddPointerHeld) releasePointerHold();
+  }, true);
+  // Press-then-release inside a row: navigation proceeds (plain <a>);
+  // releasing re-checks the pending run only if the pointer is no
+  // longer over a row (pointerout already fires on leave).
+  document.addEventListener('pointerup', (ev) => {
+    if (!ddPointerHeld) return;
+    const t = ev.target;
+    const stillOverRow = t && t.closest && t.closest('.' + DROPDOWN_ROW_CLASS);
+    if (!stillOverRow) releasePointerHold();
+  }, true);
+  document.addEventListener('pointercancel', () => { if (ddPointerHeld) releasePointerHold(); }, true);
+
   function scheduleDropdown() {
+    // Held by a pointer press on our row: remember and run after release.
+    if (ddPointerHeld) { ddHeldPending = true; return; }
     clearTimeout(ddTimer);
     // 30ms debounce, plus a second pass 120ms later: Steam's React
     // render for a keystroke can land after our first pass and wipe
@@ -1176,7 +1228,16 @@
     // (including our own appends) doesn't turn into constant sweeps;
     // wireDropdown() itself is a no-op when nothing changed.
     let rootBusy = false;
-    const rootObs = new MutationObserver(() => {
+    const rootObs = new MutationObserver((muts) => {
+      // v1.4.13: ignore mutations that are only our own rows. Without
+      // this, every insert re-armed wireDropdown() -> scheduleDropdown()
+      // -> rebuild, the loop behind the hover flash.
+      const onlyOurs = muts.every((m) =>
+        [...m.addedNodes, ...m.removedNodes].every((n) =>
+          n.nodeType !== 1
+          || (n.classList && (n.classList.contains(DROPDOWN_CLASS) || n.classList.contains(DROPDOWN_ROW_CLASS))
+            || (n.querySelector && n.querySelector('.' + DROPDOWN_ROW_CLASS)))));
+      if (onlyOurs) return;
       if (rootBusy) return;
       rootBusy = true;
       setTimeout(() => {
