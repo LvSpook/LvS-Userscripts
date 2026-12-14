@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.0.6
+// @version      1.0.7
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page.
 // @author       Luke V
 // @license      MIT
@@ -47,7 +47,7 @@
   // from delisted.csv.gz. Only stale games-history rows are kept, so
   // the merged index stays roughly the size of the delisted list.
   const GAMES_URL = 'https://github.com/KevinBatdorf/steam-api/releases/download/data/games.csv.gz';
-  const INDEX_CACHE_KEY = 'sds_delisted_index_v6'; // v6: merged index + source flag ('d' delisted / 'g' games-history only)
+  const INDEX_CACHE_KEY = 'sds_delisted_index_v7'; // v7: merged index + source flag ('d' delisted / 'g' games-history only)
   const INDEX_TTL_MS = 24 * 60 * 60 * 1000;
   const MAX_RESULTS = 10; // delisted rows appended per search
   const CANDIDATE_CAP = 24; // title-matched candidates checked per search (batched; stops early once MAX_RESULTS valid games are found)
@@ -315,13 +315,27 @@
       : r));
   }
 
+  // In-memory index promise: parsed once per page load and reused by
+  // every run. The merged index is ~100k rows; re-parsing (or
+  // re-normalizing titles inside sort comparators) on every Steam
+  // re-render was the main-thread hitch behind v1.0.7's perf fix.
+  let indexPromise = null;
+
   async function loadIndex() {
+    if (indexPromise) return indexPromise;
+    indexPromise = loadIndexOnce();
+    return indexPromise;
+  }
+
+  async function loadIndexOnce() {
+    let raw = null;
     try {
       const cached = JSON.parse(GM_getValue(INDEX_CACHE_KEY, '') || 'null');
       if (cached && Array.isArray(cached.entries) && Date.now() - cached.ts < INDEX_TTL_MS) {
-        return unpackEntries(cached.entries);
+        raw = unpackEntries(cached.entries);
       }
     } catch { /* stale cache shape — refetch */ }
+    if (raw) return prepareIndex(raw);
 
     // Fetch both datasets; games is best-effort (a games failure just
     // means delisted-only, the pre-v1.0.5 behaviour).
@@ -334,7 +348,41 @@
     const games = gamesText ? parseGamesCsv(gamesText) : [];
     const entries = games.length ? mergeIndexes(delisted, games) : delisted;
     try { GM_setValue(INDEX_CACHE_KEY, JSON.stringify({ ts: Date.now(), entries: packEntries(entries) })); } catch { /* private mode / quota — non-fatal */ }
+    return prepareIndex(entries);
+  }
+
+  // Precompute search keys once per load: normalized title + token
+  // set. run()'s filter/sort previously called normalizeTitle (six
+  // regex passes) inside the sort comparator — O(n log n × regex)
+  // over ~100k rows on every Steam re-render, which is what made
+  // searches hitch and freeze. With keys precomputed the whole
+  // filter+sort is early-exit string checks.
+  function prepareIndex(entries) {
+    for (const e of entries) {
+      e._norm = normalizeTitle(e.name);
+      e._toks = new Set(e._norm.split(' ').filter(Boolean));
+    }
     return entries;
+  }
+
+  function titleMatchesPrepared(qNorm, qTokens, entry) {
+    const n = entry._norm;
+    if (!n) return false;
+    if (qTokens.length === 1) {
+      const t = qTokens[0];
+      if (!entry._toks.has(t)) return false;
+      return n.startsWith(t) || t.length >= 5;
+    }
+    if (n.includes(qNorm)) return true;
+    return qTokens.every((t) => entry._toks.has(t) || n.includes(t));
+  }
+
+  function rankPrepared(qNorm, entry) {
+    const n = entry._norm;
+    if (n === qNorm) return 0;
+    if (n.startsWith(qNorm)) return 1;
+    if (n.includes(qNorm)) return 2;
+    return 3;
   }
 
   /* ------------------------------------------------------------------ */
@@ -530,12 +578,24 @@
   // in v1.0.3. Only the latest run may insert; superseded runs bail
   // out at every await boundary.
   let runToken = 0;
+  // Query whose rows are currently rendered (set on successful
+  // insert) — a re-render for the same query keeps them instead of
+  // wiping and re-checking.
+  const lastRendered = { query: null };
 
   async function run(query) {
     const myToken = ++runToken;
     const stale = () => myToken !== runToken;
     const container = $('#search_resultsRows');
     if (!container) return;
+    // Same query re-rendered (Steam settles its list in several
+    // passes): if rows for this exact query are already in, a wipe +
+    // re-run is pure churn — and cancelling a mid-flight run here is
+    // what made "sometimes nothing appears". Keep what's rendered.
+    if (query && query === lastRendered.query
+      && container.querySelector('.' + ROW_CLASS)) {
+      return;
+    }
     clearSection(container);
     if (!query) return;
 
@@ -584,33 +644,39 @@
     // Steam no longer answers for would render as fake "games" and
     // crowd out the real titles (the v1.0.5 bug).
     const fromDelistedList = (e) => (e.src || 'd') !== 'g';
-    const candidates = entries
-      .filter((e) => {
-        if (!e.appid || visible.has(e.appid) || seen.has(e.appid)) return false;
-        seen.add(e.appid);
-        return !isDlcName(e.name) && titleMatches(query, e.name);
-      })
-      // Short titles first (base games like "F1® 22" beat longer
-      // pack/DLC names sharing the same rank bucket), then the
-      // delisted-list source, then newest.
-      .sort((x, y) => rankMatch(x, query) - rankMatch(y, query)
-        || (String(x.name).length - String(y.name).length)
-        || (((y.src || 'd') === 'd' ? 1 : 0) - ((x.src || 'd') === 'd' ? 1 : 0))
-        || String(y.lastListed).localeCompare(String(x.lastListed))
-        || x.name.localeCompare(y.name))
-      .slice(0, Math.max(MAX_RESULTS, CANDIDATE_CAP));
+    // Prepared keys: filter uses precomputed title tokens only —
+    // no normalizeTitle regex work per row (the hitch).
+    const qNorm = normalizeTitle(query);
+    const qTokens = qNorm.split(' ').filter(Boolean);
+    const scored = [];
+    for (const e of entries) {
+      if (!e.appid || visible.has(e.appid) || seen.has(e.appid)) continue;
+      seen.add(e.appid);
+      if (!titleMatchesPrepared(qNorm, qTokens, e)) continue;
+      if (isDlcName(e.name)) continue;
+      scored.push({ e, rank: rankPrepared(qNorm, e) });
+    }
+    scored.sort((x, y) => x.rank - y.rank
+      || (String(x.e.name).length - String(y.e.name).length)
+      || (((y.e.src || 'd') === 'd' ? 1 : 0) - ((x.e.src || 'd') === 'd' ? 1 : 0))
+      || String(y.e.lastListed).localeCompare(String(x.e.lastListed))
+      || x.e.name.localeCompare(y.e.name));
+    const candidates = scored.slice(0, Math.max(MAX_RESULTS, CANDIDATE_CAP)).map((s) => s.e);
 
     if (!candidates.length) return;
 
-    // Check candidates in small staggered batches of 4 and stop as
-    // soon as MAX_RESULTS valid games are found — instead of waiting
-    // for all 12 (v1.0.5 fetched every candidate before inserting
-    // anything, so a page full of dead pack entries meant a long
-    // wait and then junk). Real base games rank first now, so the
-    // first batch usually settles the search.
-    const kept = [];
+    // Progressive insertion (v1.0.7): check candidates in batches
+    // of 4 and INSERT each batch's valid rows immediately, instead
+    // of waiting for every candidate before anything appears — the
+    // "very very slow" wait. Stops once MAX_RESULTS valid games are
+    // in. A superseded run simply stops inserting further batches;
+    // rows already placed by it are cleared by the newer run's
+    // clearSection (unless the newer run is the same-query
+    // re-render guard above, which keeps them).
+    lastRendered.query = null;
     const BATCH = 4;
-    for (let i = 0; i < candidates.length && kept.length < MAX_RESULTS; i += BATCH) {
+    let keptTotal = 0;
+    for (let i = 0; i < candidates.length && keptTotal < MAX_RESULTS; i += BATCH) {
       if (stale()) return;
       const batch = candidates.slice(i, i + BATCH);
       let details;
@@ -627,20 +693,22 @@
       // (src 'd'); a games-history-only entry (src 'g') must return
       // real game/software data, or it would render trials/packs as
       // fake games (the v1.0.5 bug in the screenshot).
+      const batchKept = [];
       for (const entry of batch) {
         const data = details[String(entry.appid)];
         if (data && KEEP_TYPES.has(String(data.type || '').toLowerCase())) {
-          kept.push({ entry, data });
+          batchKept.push({ entry, data });
         } else if (!data && fromDelistedList(entry)) {
-          kept.push({ entry, data: { name: entry.name, type: 'game', platforms: {}, capsule_image: '' } });
+          batchKept.push({ entry, data: { name: entry.name, type: 'game', platforms: {}, capsule_image: '' } });
         }
-        if (kept.length >= MAX_RESULTS) break;
+        if (keptTotal + batchKept.length >= MAX_RESULTS) break;
+      }
+      if (batchKept.length) {
+        insertRows(container, batchKept);
+        keptTotal += batchKept.length;
+        lastRendered.query = query;
       }
     }
-
-    if (!kept.length || stale()) return;
-
-    insertRows(container, kept);
   }
 
   // Insert each delisted row inline, right after the Steam result its
@@ -670,7 +738,16 @@
         topFallback.push(row);
         continue;
       }
-      const after = insertedAfter.get(neighbour.el) || neighbour.el;
+      // insertRows is now called per batch (progressive insertion),
+      // so rows from earlier batches already sitting after this
+      // neighbour must stay before later batches' rows: walk past
+      // any of our own rows already placed there.
+      let after = insertedAfter.get(neighbour.el) || neighbour.el;
+      while (after.nextSibling && after.nextSibling.classList
+        && after.nextSibling.classList.contains(ROW_CLASS)
+        && after.nextSibling.dataset && after.nextSibling.dataset.sdsDelisted === '1') {
+        after = after.nextSibling;
+      }
       container.insertBefore(row, after.nextSibling);
       insertedAfter.set(neighbour.el, row);
     }

@@ -5,6 +5,26 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.0.7
+
+Performance: delisted rows appear progressively, searches no longer
+hitch, and a same-query re-render no longer wipes them.
+
+- **Progressive insertion.** Each validated batch is inserted
+  immediately instead of waiting for every candidate check, so the
+  first real games show up after the first ~4 checks.
+- **No more main-thread hitch.** Title normalization/tokenization
+  now happens once when the index loads (precomputed per-entry
+  search keys), instead of inside the sort comparator over ~100k
+  merged-history rows on every Steam re-render. The parsed index is
+  also memoized in memory per page load instead of being re-parsed
+  from GM storage each run.
+- **Same-query re-renders keep rendered rows.** Steam re-renders the
+  results list several times while a search settles; previously
+  each pass cancelled the in-flight run, which is why sometimes
+  nothing appeared at all. A run for the query already on screen now
+  leaves the inserted rows alone.
+
 ### What's New in v1.0.6
 
 Fixes v1.0.5's regression: stale-history DLC/key entries no longer
