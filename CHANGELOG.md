@@ -210,6 +210,16 @@ results, tagged "Delisted", linking to their real store page.
 
 ## Steam Crack Status
 
+### What's New in v2.3.0
+
+The click panel now answers the multiplayer question for cracked and
+hypervisor-bypassed games: an Online-Fix row reports whether
+Online-Fix has a page for the game and whether it's filed under their
+official-servers category ("Official servers (Online-Fix)"), and a
+matching Online-Fix button opens that page alongside the CS.RIN.RU
+topic. The lookup runs in the background like the other checks and is
+cached, with a strict title match so unrelated games never link.
+
 ### What's New in v2.2.2
 
 While the background checks can still refine the button's answer,
