@@ -83,7 +83,13 @@ and linking to the real store page.
 - **The delisted list is external.** Steam's own app list drops delisted
   apps, and SteamDB has no public API, so the script uses the
   KevinBatdorf/steam-api project's daily `delisted.csv` release asset
-  (24k+ apps, refreshed each day, cached locally for 24 hours).
+  (24k+ apps, refreshed each day, cached locally for 24 hours). Since
+  v1.0.5 it also merges the same project's `games.csv.gz` history
+  (every app ever seen, with first/last-listed stamps): history rows
+  whose last-listed stamp is at least 7 days older than the newest
+  stamp in the file are kept too, which closes gaps like F1® 22 —
+  present in history but missing from the delisted list. Live games
+  are re-stamped on every daily seed run, so they never qualify.
 - **Only matching candidates are checked against Steam.** Search matches
   come from the index; each candidate's type/name/capsule is then fetched
   from Steam's public `appdetails` API, and only `game`/`software` entries

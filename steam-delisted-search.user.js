@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.0.4
+// @version      1.0.5
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page.
 // @author       Luke V
 // @license      MIT
@@ -41,7 +41,13 @@
   // tried first for v1.0.1 but it only mirrors tracked repo files,
   // not release assets, so it 404s on this dataset.
   const DATA_URL = 'https://github.com/KevinBatdorf/steam-api/releases/download/data/delisted.csv.gz';
-  const INDEX_CACHE_KEY = 'sds_delisted_index_v3'; // v3: allowlisted redirect host (github.com + release-assets)
+  // Sister dataset: every app the seed has ever seen, with first/last
+  // listed stamps. Merged in since v1.0.5 to close gaps like F1® 22
+  // (appid 1692250), which is in games.csv.gz history but missing
+  // from delisted.csv.gz. Only stale games-history rows are kept, so
+  // the merged index stays roughly the size of the delisted list.
+  const GAMES_URL = 'https://github.com/KevinBatdorf/steam-api/releases/download/data/games.csv.gz';
+  const INDEX_CACHE_KEY = 'sds_delisted_index_v5'; // v5: merged delisted + stale games history
   const INDEX_TTL_MS = 24 * 60 * 60 * 1000;
   const MAX_RESULTS = 10; // delisted rows appended per search
   const CANDIDATE_CAP = 12; // title-matched candidates checked per search
@@ -214,19 +220,120 @@
     return entries;
   }
 
+  // games.csv.gz rows: appid,name,first_listed,last_listed — four
+  // fields, names may contain commas. Parsed separately from the
+  // three-field delisted list so name/lastListed stay clean: reuse
+  // parseCsv's quoted-string logic by first isolating the name, then
+  // taking the LAST comma-field as last_listed for both shapes.
+  function parseGamesCsv(text) {
+    const out = [];
+    const lines = String(text || "").split(/\r?\n/);
+    for (let i = 1; i < lines.length; i++) {
+      const line = lines[i];
+      if (!line) continue;
+      const m = line.match(/^(\d+),([\s\S]*)$/);
+      if (!m) continue;
+      const appid = m[1];
+      let rest = m[2];
+      let name = "";
+      let tail = "";
+      if (rest.startsWith('"')) {
+        let j = 1, s = "";
+        while (j < rest.length) {
+          if (rest[j] === '"') {
+            if (rest[j + 1] === '"') { s += '"'; j += 2; continue; }
+            j++; break;
+          }
+          s += rest[j++];
+        }
+        name = s;
+        tail = rest.slice(j).replace(/^,/, "");
+      } else {
+        // Unquoted: name,first_listed,last_listed — the name may
+        // itself contain commas, so split from the right: last field
+        // is last_listed, second-to-last is first_listed.
+        const parts = rest.split(",");
+        if (parts.length < 3) continue;
+        tail = parts[parts.length - 1];
+        name = parts.slice(0, -2).join(",");
+      }
+      // tail for quoted shape is "first_listed,last_listed".
+      const lastListed = String(tail).split(",").pop().trim();
+      out.push({ appid, name: name.trim(), lastListed });
+    }
+    return out;
+  }
+
+  async function fetchCsvText(url) {
+    const blob = await gmGet(url, true);
+    return gunzipText(blob);
+  }
+
+  // Merge rule (v1.0.5): the delisted list wins; from games.csv.gz we
+  // additionally keep rows whose last_listed is at least 7 days older
+  // than the newest last_listed in the file ("stale"). Live games are
+  // re-stamped at seed time on every daily run, so they sit exactly
+  // at the max timestamp; stale rows lag it (verified: F1® 22 is
+  // 378 days behind the max, live F1® 24/25 are at the max, and the
+  // stale set is identical for any cutoff from 1–90 days at 75,029
+  // rows). Steam's own search filtering in run() then drops anything
+  // actually live, so a rare false positive shows as a deduplicated
+  // visible row rather than a wrong delisted row.
+  const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+  function mergeIndexes(delisted, games) {
+    const byId = new Map();
+    for (const e of delisted) byId.set(e.appid, e);
+    // Newest last_listed across games history = the current seed stamp.
+    let maxMs = 0;
+    for (const e of games) {
+      const t = Date.parse(String(e.lastListed).replace(' ', 'T'));
+      if (!Number.isNaN(t) && t > maxMs) maxMs = t;
+    }
+    if (!maxMs) return delisted;
+    const cutoff = maxMs - SEVEN_DAYS_MS;
+    for (const e of games) {
+      if (byId.has(e.appid)) continue;
+      const t = Date.parse(String(e.lastListed).replace(' ', 'T'));
+      if (Number.isNaN(t)) continue;
+      if (t < cutoff) byId.set(e.appid, e);
+    }
+    return [...byId.values()];
+  }
+
+  // Compact cache payload: [appid, name, lastListed] triples. The
+  // merged index is ~100k rows; storing full objects in GM storage
+  // balloons to several MB, so persist arrays instead and rebuild
+  // objects on read.
+  function packEntries(entries) {
+    return entries.map((e) => [e.appid, e.name, e.lastListed]);
+  }
+  function unpackEntries(packed) {
+    if (!Array.isArray(packed)) return [];
+    return packed.map((r) => (Array.isArray(r)
+      ? { appid: r[0], name: r[1], lastListed: r[2] }
+      : r));
+  }
+
   async function loadIndex() {
     try {
       const cached = JSON.parse(GM_getValue(INDEX_CACHE_KEY, '') || 'null');
       if (cached && Array.isArray(cached.entries) && Date.now() - cached.ts < INDEX_TTL_MS) {
-        return cached.entries;
+        return unpackEntries(cached.entries);
       }
     } catch { /* stale cache shape — refetch */ }
 
-    const blob = await gmGet(DATA_URL, true);
-    const text = await gunzipText(blob);
-    const entries = parseCsv(text);
-    if (!entries.length) throw new Error('empty delisted index');
-    try { GM_setValue(INDEX_CACHE_KEY, JSON.stringify({ ts: Date.now(), entries })); } catch { /* private mode — non-fatal */ }
+    // Fetch both datasets; games is best-effort (a games failure just
+    // means delisted-only, the pre-v1.0.5 behaviour).
+    const [delistedText, gamesText] = await Promise.all([
+      fetchCsvText(DATA_URL),
+      fetchCsvText(GAMES_URL).catch(() => ''),
+    ]);
+    const delisted = parseCsv(delistedText);
+    if (!delisted.length) throw new Error('empty delisted index');
+    const games = gamesText ? parseGamesCsv(gamesText) : [];
+    const entries = games.length ? mergeIndexes(delisted, games) : delisted;
+    try { GM_setValue(INDEX_CACHE_KEY, JSON.stringify({ ts: Date.now(), entries: packEntries(entries) })); } catch { /* private mode / quota — non-fatal */ }
     return entries;
   }
 

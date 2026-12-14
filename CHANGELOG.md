@@ -5,6 +5,28 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.0.5
+
+Closes the dataset gaps — games missing from the published delisted
+list (like F1® 22) now show up too.
+
+- **Merged two datasets.** The published `delisted.csv.gz` alone has
+  holes: F1® 22 (appid 1692250) is in the project's `games.csv.gz`
+  history but missing from the delisted list, so it could never be
+  shown. The script now also downloads `games.csv.gz` (every app the
+  seed has ever seen, with first/last-listed stamps) and keeps any
+  history row whose `last_listed` is at least 7 days older than the
+  newest stamp in the file. Live games are re-stamped on every daily
+  seed run, so they sit exactly at the newest timestamp and are never
+  kept; only genuinely stale rows join the index. Steam's own search
+  filtering still runs afterwards, so anything that is actually live
+  is dropped there.
+  - Verified against the live data: F1® 22 is 378 days behind the
+    newest stamp (stale, kept); live F1® 24/F1® 25 sit at the newest
+    stamp (not kept).
+  - The v1.0.4 note below saying F1® 22 "can't be shown until the
+    dataset itself is fixed upstream" is superseded by this merge.
+
 ### What's New in v1.0.4
 
 Faster, no more duplicated rows, and games Steam no longer answers
@@ -29,10 +51,10 @@ for still show up.
   (title + "Delisted · since …" + CDN capsule art, no platform icons
   or release date).
 
-Note on F1® 22: the base game genuinely isn't in the published
-delisted dataset (only its "Champions Content Bundle" DLC is, which
-the script correctly filters out), so it can't be shown until the
-dataset itself is fixed upstream.
+Note on F1® 22 (corrected in v1.0.5): the base game isn't in the
+published delisted dataset (only its "Champions Content Bundle" DLC
+is, which the script correctly filters out) — v1.0.5 merges in the
+project's `games.csv.gz` history to cover this gap.
 
 ### What's New in v1.0.3
 
