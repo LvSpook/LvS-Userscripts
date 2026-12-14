@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.3.1
+// @version      1.3.2
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone.
 // @author       Luke V
 // @license      MIT
@@ -492,23 +492,36 @@
     lastRendered.query = query;
   }
 
-  // Top section (since v1.3.0, user-accepted trade-off for speed):
-  // rows render as soon as the (cached) index is ready, before
-  // Steam's own results have necessarily landed — so there is no
-  // neighbour to slot next to. All matches go in one labelled block
-  // at the top of the results container, in rank order.
+  // Two top sections (since v1.3.2, split by category): rows render
+  // as soon as the (cached) index is ready, before Steam's own
+  // results have necessarily landed — so there is no neighbour to
+  // slot next to. All matches go in labelled blocks at the top of
+  // the results container: "Purchase disabled" first (store page
+  // still up), then "Delisted" (no store page; rows link the hub),
+  // each in rank order. Other kept categories (F2P unavailable)
+  // ride with Delisted. A group with no matches gets no heading.
   function insertRows(container, kept) {
-    const heading = document.createElement('div');
-    heading.className = SECTION_CLASS + ' sds-delisted-heading';
-    heading.id = HEADING_ID;
-    heading.textContent = 'Delisted matches';
-    const anchor = container.firstChild;
-    container.insertBefore(heading, anchor);
-    let ref = heading;
+    const groups = [
+      { label: 'Purchase disabled', rows: [] },
+      { label: 'Delisted', rows: [] },
+    ];
     for (const { entry } of kept) {
-      const row = buildRow(entry);
-      container.insertBefore(row, ref.nextSibling);
-      ref = row;
+      const group = entry.category === 'Purchase disabled' ? groups[0] : groups[1];
+      group.rows.push(buildRow(entry));
+    }
+    let ref = container.firstChild;
+    for (const group of groups) {
+      if (!group.rows.length) continue;
+      const heading = document.createElement('div');
+      heading.className = SECTION_CLASS + ' sds-delisted-heading';
+      if (group === groups[0]) heading.id = HEADING_ID;
+      heading.textContent = group.label;
+      container.insertBefore(heading, ref);
+      ref = heading.nextSibling;
+      for (const row of group.rows) {
+        container.insertBefore(row, ref);
+        ref = row.nextSibling;
+      }
     }
   }
 

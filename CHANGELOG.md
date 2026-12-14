@@ -5,6 +5,14 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.3.2
+
+The top section now splits by category, each under its own heading:
+"Purchase disabled" games first (store page still up), then
+"Delisted" games (no store page — rows link the community hub).
+Previously both were mixed together under one "Delisted matches"
+heading.
+
 ### What's New in v1.3.1
 
 The slim index now refreshes itself: a daily GitHub Action rebuilds
