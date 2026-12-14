@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.3.0
+// @version      1.3.1
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone.
 // @author       Luke V
 // @license      MIT
@@ -32,22 +32,24 @@
   // per game/software in the kept categories only, as
   // [appid, name, kind] triples (kind: 'p' = Purchase disabled,
   // 'd' = Delisted, 'o' = other kept). ~0.3 MB vs ~2.5 MB for the
-  // live API dump, parked in browser storage for 24h, so repeat
-  // searches need no network at all — near-instant.
+  // live API dump, parked in browser storage for 6h, so repeat
+  // searches need no network at all — near-instant. A daily GitHub
+  // Action rebuilds the file from the tracker API and commits any
+  // change (scripts/build-delisted-index.mjs), so newly delisted
+  // games show up on their own — no manual regeneration needed.
   //
   // Source is still steam-tracker (tracked removed apps for years,
   // so e.g. F1 2018, removed Mar 2022, is in there — the old
-  // KevinBatdorf data only started Feb 2024). Regenerate
-  // steam-delisted-index.json from https://steam-tracker.com/api/?action=GetAppList
-  // keeping only Purchase disabled / Delisted / Delisted software /
-  // F2P (unavailable) categories and game/software types.
+  // KevinBatdorf data only started Feb 2024), keeping only Purchase
+  // disabled / Delisted / Delisted software / F2P (unavailable)
+  // categories and game/software types.
   // Rows render straight from THIS index — no per-candidate
   // verification. Every row also carries a "Community hub" link
   // (see buildRow), and plain "Delisted" rows link to the hub
   // because their store page is gone.
   const INDEX_URL = 'https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-delisted-index.json';
   const INDEX_CACHE_KEY = 'sds_index_cache_v1';
-  const INDEX_TTL_MS = 24 * 60 * 60 * 1000; // menu command forces a refresh sooner
+  const INDEX_TTL_MS = 6 * 60 * 60 * 1000; // index rebuilt daily in-repo; menu command forces a refresh sooner
   // No result cap: every match for the search renders (a search for
   // "f1" alone matches 16 delisted games). All checks are local, so
   // showing all of them costs nothing extra.
@@ -161,7 +163,7 @@
   }
 
   async function loadIndexOnce() {
-    // Browser cache first (24h): repeat searches need no network.
+    // Browser cache first (6h): repeat searches need no network.
     // A corrupt/expired entry just falls through to a fresh fetch.
     try {
       const cached = typeof GM_getValue === 'function' ? GM_getValue(INDEX_CACHE_KEY, null) : null;

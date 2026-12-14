@@ -1,0 +1,36 @@
+name: Refresh delisted index
+
+# Rebuilds steam-delisted-index.json from steam-tracker's removed-apps
+# API once a day (and on demand) so newly delisted games appear in
+# Steam Delisted Search without a manual regeneration. Only commits
+# when the generated index actually changed.
+
+on:
+  schedule:
+    - cron: '17 6 * * *' # daily ~06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Rebuild slim index from steam-tracker
+        run: node scripts/build-delisted-index.mjs
+      - name: Commit if the index changed
+        run: |
+          if git diff --quiet -- steam-delisted-index.json; then
+            echo "index unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add steam-delisted-index.json
+          git commit -m "Refresh delisted index from steam-tracker"
+          git push

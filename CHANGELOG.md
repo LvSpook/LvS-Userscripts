@@ -5,6 +5,13 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.3.1
+
+The slim index now refreshes itself: a daily GitHub Action rebuilds
+it from steam-tracker and commits any change, so a newly delisted
+game shows up on its own. The browser cache TTL drops from 24h to
+6h so your copy picks the fresh index up the same day.
+
 ### What's New in v1.3.0
 
 Near-instant results: delisted rows now come from a slim ~0.3 MB

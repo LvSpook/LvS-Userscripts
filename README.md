@@ -78,19 +78,24 @@ is still alive.
 
 ### How it works
 
-- **Data comes from steam-tracker's removed-apps API.** Steam's own
-  app list drops delisted apps entirely, so an external index is the
-  source of truth. One JSON fetch per page load, no cache, filtered
-  to real games/software in the removed categories (banned,
-  unreleased, test apps, and videos are dropped at load).
+- **Data comes from steam-tracker's removed-apps API, via a slim
+  index in this repo.** Steam's own app list drops delisted apps
+  entirely, so an external index is the source of truth. The index
+  (`steam-delisted-index.json`, ~0.3 MB) is pre-filtered to real
+  games/software in the removed categories (banned, unreleased,
+  test apps, and videos are dropped) and cached in the browser for
+  6 hours, so repeat searches need no network. A daily GitHub
+  Action rebuilds it from the tracker and commits any change, so
+  a newly delisted game shows up on its own.
 - **Rows render from the index alone.** No per-game lookups against
-  Steam — the index's appid, name, and type do the filtering, and a
-  local name filter drops DLC/packs/trials/keys. Trade-off: no
-  release date or platform icons, and a "Delisted" tag with no date
-  (the API carries none).
-- **It slots into Steam's own results.** Delisted rows appear right
-  after the Steam result their title is most similar to, so sequels
-  sit next to sequels as if never delisted.
+  Steam — the index's appid and name do the filtering, and a local
+  name filter drops DLC/packs/trials/keys. Trade-off: no release
+  date or platform icons, and a "Delisted" tag with no date (the
+  API carries none).
+- **Rows sit in their own section at the top.** Rendering as soon
+  as the cached index is ready (instead of waiting for Steam's
+  results to settle, then slotting next to a neighbour) is what
+  makes them near-instant.
 
 ## Adding a script (contributing conventions)
 
