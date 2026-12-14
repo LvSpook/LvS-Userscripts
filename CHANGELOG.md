@@ -5,6 +5,14 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.4.2
+
+Fixed the dropdown still not appearing when Steam's own suggestions
+are empty ("No items match your query."). The current panel is now
+recognised by its heading even with no game links in it, the search
+box is listened to from the moment it appears, and our rows are
+inserted above Steam's "Advanced Search" footer instead of below it.
+
 ### What's New in v1.4.1
 
 Fixed the header dropdown never appearing: Steam now renders its

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.4.1
+// @version      1.4.2
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone. Also appears in the header search dropdown while typing, but only when a delisted match fits the query better than anything Steam suggests.
 // @author       LvSpook
 // @license      MIT
@@ -648,26 +648,44 @@
       .filter((el) => !el.classList.contains(DROPDOWN_ROW_CLASS) && appIdFromLink(el));
   }
 
+  // v1.4.2 fix: the current panel, when Steam finds nothing, reads
+  // "Search results / No items match your query. / [Advanced Search]"
+  // with NO app links at all — precisely when our delisted rows most
+  // need it. So the panel is recognised by that heading/button text
+  // (or by holding app links), smallest such container wins.
+  function looksLikeSuggestionPanel(el) {
+    if (!el || el === document.body || el === document.documentElement) return false;
+    if (steamLinksIn(el).length) return true;
+    const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!t || t.length > 400) return false;
+    return /search results/i.test(t)
+      && (/advanced search/i.test(t) || /no items match/i.test(t) || /browse by/i.test(t));
+  }
+
   function findDropdownPanel(input) {
     const legacy = $('#search_suggestion_contents');
     if (legacy) return legacy;
     if (!input) return null;
     // Walk up from the input looking for the containing panel.
     let node = input;
+    let found = null;
     for (let i = 0; i < 10 && node; i++) {
       node = node.parentElement;
       if (!node) break;
-      if (steamLinksIn(node).length) return node;
+      if (looksLikeSuggestionPanel(node)) found = node; // keep smallest
     }
+    if (found) return found;
     // Fall back: a "Search results" heading anywhere near the header.
     const heads = [...document.querySelectorAll('div, span, h2, h3')]
       .filter((el) => (el.textContent || '').trim() === 'Search results');
     for (const h of heads) {
       let node2 = h;
+      let found2 = null;
       for (let i = 0; i < 8 && node2; i++) {
         node2 = node2.parentElement;
-        if (node2 && steamLinksIn(node2).length) return node2;
+        if (node2 && looksLikeSuggestionPanel(node2)) found2 = node2;
       }
+      if (found2) return found2;
     }
     return null;
   }
@@ -826,14 +844,12 @@
   let ddWiredContents = null;
   let ddLatchTimer = null;
 
-  function wireDropdown() {
-    const input = findSearchInput();
-    const contents = findDropdownPanel(input);
-    if (!input || !contents) return;
-    if (input === ddWiredInput && contents === ddWiredContents) return;
-    ddWiredInput = input;
-    ddWiredContents = contents;
-    input.addEventListener('input', scheduleDropdown);
+  const ddWiredInputs = new WeakSet();
+  const ddObservedPanels = new WeakSet();
+
+  function observePanel(contents) {
+    if (!contents || ddObservedPanels.has(contents)) return;
+    ddObservedPanels.add(contents);
     const obs = new MutationObserver((muts) => {
       // Ignore our own injection, re-run on Steam's re-renders.
       const steamChanged = muts.some((m) =>
@@ -842,8 +858,27 @@
       if (steamChanged) scheduleDropdown();
     });
     obs.observe(contents, { childList: true, subtree: true });
+  }
+
+  // v1.4.2: panel may not exist yet (nothing typed / no Steam rows),
+  // but the input must be listening from the moment it appears —
+  // otherwise the first keystrokes are missed for good.
+  function wireDropdown() {
+    const input = findSearchInput();
+    const contents = input ? findDropdownPanel(input) : null;
+    if (input && input !== ddWiredInput) {
+      ddWiredInput = input;
+      if (!ddWiredInputs.has(input)) {
+        ddWiredInputs.add(input);
+        input.addEventListener('input', scheduleDropdown);
+      }
+    }
+    if (contents && contents !== ddWiredContents) {
+      ddWiredContents = contents;
+      observePanel(contents);
+    }
     // Catch up if Steam replaced the box while text was already in it.
-    if ((input.value || '').trim()) scheduleDropdown();
+    if (input && (input.value || '').trim()) scheduleDropdown();
   }
 
   function initDropdown() {
