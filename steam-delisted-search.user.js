@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.4.10
+// @version      1.4.11
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone. Also appears in the header search dropdown while typing, but only when a delisted match fits the query better than anything Steam suggests.
 // @author       LvSpook
 // @license      MIT
@@ -395,6 +395,9 @@
     }
     .sds-delisted-row .search_price_discount_combined {
       width: auto; text-align: right;
+      /* v1.4.11: inset from the right edge like Steam's price text —
+         without this our tag + hub link sit flush against the edge. */
+      padding-right: 8px; box-sizing: border-box;
     }
     /* Phase 2: header-search dropdown section. Steam's suggestion rows
        are a.match (flex row: img + name + price); ours mirror that shape
