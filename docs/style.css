@@ -65,7 +65,7 @@
   --line-hi: #cfcfd3;
   --text: #0d0d0f;
   --muted: #5c5c63;
-  --hint: #75757c;
+  --hint: #65656d;
   --accent: #8a6d12;
   --on-accent: #ffffff;
   --focus: #8a6d12;
@@ -208,7 +208,7 @@ main > .wrap > section:first-of-type { border-top: 0; }
 .card ul li strong { color: var(--text); font-weight: 550; }
 
 /* tables */
-.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px; }
 table { width: 100%; border-collapse: collapse; font-size: 15px; }
 thead th { padding: 12px 18px; text-align: left; font-size: 12.5px; font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase; color: var(--hint); border-bottom: 1px solid var(--line); }
 tbody td { padding: 11px 18px; border-bottom: 1px solid var(--line); color: var(--muted); vertical-align: top; }
