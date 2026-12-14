@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.3.3
+// @version      1.3.4
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone.
 // @author       LvSpook
 // @license      MIT
@@ -500,6 +500,9 @@
   // still up), then "Delisted" (no store page; rows link the hub),
   // each in rank order. Other kept categories (F2P unavailable)
   // ride with Delisted. A group with no matches gets no heading.
+  // A trailing "On Steam" heading (since v1.3.4) marks where our
+  // blocks end and Steam's own live results begin, so the seam is
+  // obvious instead of our last row bleeding into Steam's list.
   function insertRows(container, kept) {
     const groups = [
       { label: 'Purchase disabled', rows: [] },
@@ -523,6 +526,11 @@
         ref = row.nextSibling;
       }
     }
+    // Seam heading before Steam's own results (see comment above).
+    const seam = document.createElement('div');
+    seam.className = SECTION_CLASS + ' sds-delisted-heading sds-steam-heading';
+    seam.textContent = 'On Steam';
+    container.insertBefore(seam, ref);
   }
 
   // Steam re-renders #search_resultsRows when the user filters or pages.

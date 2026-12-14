@@ -5,6 +5,12 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.3.4
+
+A matching "On Steam" heading now sits between our delisted blocks
+and Steam's own live results, so it's clear where ours end and
+Steam's begin.
+
 ### What's New in v1.3.3
 
 Author credit is now "LvSpook" instead of "Luke V".
