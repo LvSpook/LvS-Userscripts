@@ -98,6 +98,15 @@ results, tagged "Delisted", linking to their real store page.
 
 ## Steam Crack Status
 
+### What's New in v2.2.0
+
+Crack dots now appear on the delisted rows added by Steam Delisted
+Search (they use `data-ds-appid`, which the dot scan now includes),
+and the game-page button shows its state as soon as the fast source
+answers — the slow CS.RIN.RU topic lookup, PCGW removal check, and
+fallback trackers run in the background and just update the button
+when they finish.
+
 ### What's New in v2.1.7
 
 Author credit is now "LvSpook" instead of "Luke V".

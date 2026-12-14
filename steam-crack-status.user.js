@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Crack Status
 // @namespace    https://github.com/LvSpook
-// @version      2.1.7
+// @version      2.2.0
 // @description  Adds a Steam-styled crack / protection status button to game pages. Click it for status details and the game's CS.RIN.RU topic.
 // @author       LvSpook
 // @license      MIT
@@ -332,7 +332,12 @@
     }
   }
 
-  const LISTING_SELECTOR = '.search_result_row, .wishlist_row, .gameListRowItem, .gameListRow';
+  // Includes the Steam Delisted Search script's rows (.sds-row): those
+  // deliberately avoid Steam's search_result_row class (so Steam's own
+  // re-rendering doesn't wipe them) but carry data-ds-appid + a .title
+  // span, which listingAppId/listingTitle already read. Without this
+  // the dot scan never saw delisted rows at all.
+  const LISTING_SELECTOR = '.search_result_row, .wishlist_row, .gameListRowItem, .gameListRow, a.sds-row[data-ds-appid]';
   async function initListings() {
     const scan = () => { document.querySelectorAll(LISTING_SELECTOR).forEach((r) => void processRow(r)); };
     scan();
@@ -421,26 +426,49 @@
     return (fromPage || urlTitle || '').trim();
   }
 
-  async function fetchStatus(appId, title) {
+  // Slow best-effort enrichers (CS.RIN.RU topic + PCGW removal note).
+  // They take seconds when they work and 15s timeouts when they don't,
+  // so they must never gate the button's first paint: fetchStatus now
+  // returns the fast cached/GameStatus data immediately and runs these
+  // in the background, re-caching the enriched entry for the next view.
+  // `onDone` lets init() repaint the button/panel once enrichment lands.
+  // Cached entries created by the lite path (listing dots) lack the
+  // pcgwRemovedText FIELD entirely — that absence is the marker that
+  // the removal check still owes an answer, exactly as before.
+  function kickBackgroundEnrichment(appId, title, data, onDone) {
+    (async () => {
+      let changed = false;
+      try {
+        if (data && !data.rinUrl) {
+          const rin = await fetchRinTopic(title).catch(() => null);
+          if (rin) { data.rinUrl = rin; changed = true; }
+        }
+        if (data && !('pcgwRemovedText' in data)) {
+          const protText = String(data.protections || '') + ' ' + String(data.readable_status || '');
+          if (/denuvo/i.test(protText) || /crack/i.test(protText)) {
+            const rem = await fetchPcgwRemoval(appId, title).catch(() => null);
+            if (rem) { data.pcgwRemovedText = rem.removedText; data.pcgwRemovedDate = rem.removedDate; changed = true; }
+          }
+        }
+      } catch { /* enrichment is best-effort */ }
+      // Cache whenever the removal field is now present (resolved or
+      // answered "no removal") so the background work runs once, not
+      // on every page view. rinUrl-only changes keep the old caching.
+      if (data && !data.missing && (changed || ('pcgwRemovedText' in data))) cacheSet(appId, data);
+      if (onDone) { try { onDone(data); } catch { /* repaint is cosmetic */ } }
+    })();
+  }
+
+  async function fetchStatus(appId, title, onEnriched) {
     const cached = cacheGet(appId);
     if (cached) {
-      // Older cached entries predate the live CS.RIN.RU topic resolution —
-      // resolve once and re-cache so the panel links to the topic, not search.
-      if (!cached.rinUrl) {
-        cached.rinUrl = await fetchRinTopic(title).catch(() => null);
-        if (cached.rinUrl) cacheSet(appId, cached);
-      }
-      // Entries cached before the PCGW removal check existed have no
-      // pcgwRemovedText field — resolve once (only for games removal can
-      // apply to) so a removed game stops showing Cracked immediately.
-      if (!('pcgwRemovedText' in cached)) {
-        const protText = String(cached.protections || '') + ' ' + String(cached.readable_status || '');
-        if (/denuvo/i.test(protText) || /crack/i.test(protText)) {
-          const rem = await fetchPcgwRemoval(appId, title).catch(() => null);
-          if (rem) { cached.pcgwRemovedText = rem.removedText; cached.pcgwRemovedDate = rem.removedDate; }
-        }
-        cacheSet(appId, cached);
-      }
+      // Fast path: return what we have NOW. The slow one-off enrichers
+      // (rin topic / PCGW removal) run in the background and repaint
+      // the button when they land — see kickBackgroundEnrichment.
+      const needsRin = !cached.rinUrl;
+      const needsRemoval = !('pcgwRemovedText' in cached)
+        && (/denuvo/i.test(String(cached.protections || '') + ' ' + String(cached.readable_status || '')) || /crack/i.test(String(cached.protections || '') + ' ' + String(cached.readable_status || '')));
+      if (needsRin || needsRemoval) kickBackgroundEnrichment(appId, title, cached, onEnriched);
       return cached;
     }
     let data = null;
@@ -458,10 +486,9 @@
     // wording. Only fetched for games a tracker claims are cracked,
     // bypassed or Denuvo-protected — the only ones removal can apply to.
     const protText = String((data && data.protections) || '') + ' ' + String((data && data.readable_status) || '');
-    if (data && !data.missing && (/denuvo/i.test(protText) || /crack/i.test(protText))) {
-      const rem = await fetchPcgwRemoval(appId, title).catch(() => null);
-      if (rem) { data.pcgwRemovedText = rem.removedText; data.pcgwRemovedDate = rem.removedDate; }
-    }
+    const pcgwPromise = (data && !data.missing && (/denuvo/i.test(protText) || /crack/i.test(protText)))
+      ? fetchPcgwRemoval(appId, title).catch(() => null)
+      : Promise.resolve(null);
     const cw = await fetchCrackWatcher(title).catch(() => null);
     if (cw) {
       if (!data || data.missing) data = { missing: false };
@@ -470,26 +497,32 @@
       // A live bypass/crack report wins over a stale "uncracked" result.
       if (/bypass/i.test(cw.statusText)) data.has_hypervisor = true;
     }
+    // PCGW removal lands here from the parallel fetch started above;
+    // it outranks stale crack wording in classify(), so it still has
+    // to be in `data` before the first paint.
+    const rem = await pcgwPromise;
+    if (rem && data && !data.missing) { data.pcgwRemovedText = rem.removedText; data.pcgwRemovedDate = rem.removedDate; }
     // Last resort: CrackRelease. Only consulted when nothing else found
     // the game (GameStatus + CrackWatcher both missed) — its data can
     // lag (F1 25 still "uncracked" there), so it never overrides them.
+    const crPromise = (!data || data.missing)
+      ? fetchCrackRelease(title).catch(() => null)
+      : Promise.resolve(null);
     if (!data || data.missing) {
-      const cr = await fetchCrackRelease(title).catch(() => null);
+      const cr = await crPromise;
       if (cr) {
         data = { missing: false, crStatus: cr.statusText, crUrl: cr.url };
         if (/CRACKED AFTER/i.test(cr.statusText)) data.readable_status = cr.statusText;
         if (cr.isBypass) data.has_hypervisor = true;
       }
     }
-    // Resolve the real CS.RIN.RU topic (logged-in browser fetch; best-effort).
-    // data.rinUrl is what the panel's primary link opens; null/absent = the
-    // panel falls back to the search URL. Runs even when the game is
-    // "missing" on the trackers so the topic link still works.
-    if (!data || !data.rinUrl) {
-      const rin = await fetchRinTopic(title).catch(() => null);
-      if (rin) { if (!data) data = { missing: false }; data.rinUrl = rin; }
-    }
     if (!data) data = { missing: true };
+    // CS.RIN.RU topic resolution as background enrichment (it can take
+    // seconds / time out): the button paints from the tracker data
+    // above right away, and init() repaints with the real topic link
+    // when this lands. Runs even when the game is "missing" on the
+    // trackers so the topic link still works.
+    if (!data.rinUrl) kickBackgroundEnrichment(appId, title, data, onEnriched);
     // Never cache a "missing" result: a game that gets tracked tomorrow
     // would otherwise stay invisible for a full day (e.g. F1® 25 when
     // GameStatus added it after the first check).
@@ -926,14 +959,21 @@
     if (!btn) return;
 
     const title = await fetchGameTitle(appId);
-    const data = await fetchStatus(appId, title);
-    const status = classify(data);
-
-    btn._data = data; btn._status = status; btn._title = title;
-    btn.dataset.status = status.key;
-    btn.querySelector('.scs-label-text').textContent = status.label;
-    btn.title = `${status.label}${status.sub ? ' — ' + status.sub : ''} · click for details`;
-    if (data && data.slug) btn.href = `https://gamestatus.info/${data.slug}/`;
+    // paint() renders whatever data is current; fetchStatus returns the
+    // fast total (cache / GameStatus) immediately and the slow enrichers
+    // (CS.RIN.RU topic, PCGW removal) repaint via onEnriched when done.
+    const paint = (d) => {
+      if (!d) return;
+      const status = classify(d);
+      btn._data = d; btn._status = status; btn._title = title;
+      btn.dataset.status = status.key;
+      const lbl = btn.querySelector('.scs-label-text');
+      if (lbl) lbl.textContent = status.label;
+      btn.title = `${status.label}${status.sub ? ' — ' + status.sub : ''} · click for details`;
+      if (d && d.slug) btn.href = `https://gamestatus.info/${d.slug}/`;
+    };
+    const data = await fetchStatus(appId, title, paint);
+    paint(data);
   }
 
   if (typeof GM_registerMenuCommand === 'function') {
