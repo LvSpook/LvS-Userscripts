@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.4.9
+// @version      1.4.10
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone. Also appears in the header search dropdown while typing, but only when a delisted match fits the query better than anything Steam suggests.
 // @author       LvSpook
 // @license      MIT
@@ -954,7 +954,9 @@
     if (!contents.isConnected) return;
     const legacyEl = $('#search_suggestion_contents');
     const inLegacy = Boolean(legacyEl && isVisibleEl(legacyEl));
-    const heading = buildDropdownHeading(contents, inLegacy);
+    // v1.4.10: no "Delisted" heading in the dropdown (user call) — our
+    // rows sit straight under Steam's "Search results" heading, marked
+    // only by the amber per-row tag. buildDropdownHeading is kept unused.
     // v1.4.4: the delisted section leads the dropdown — it only shows
     // when our best match beats Steam's best, so it sits above Steam's
     // own "Search results" block instead of below "Browse by...".
@@ -992,7 +994,6 @@
         return w;
       };
       if (wrapper && wrapper.parentElement && !(input && wrapper.parentElement.contains(input))) {
-        wrapper.parentElement.insertBefore(heading, wrapper);
         for (const entry of candidates) {
           wrapper.parentElement.insertBefore(buildWrapped(entry), wrapper);
         }
@@ -1000,19 +1001,18 @@
       }
     }
     if (!inserted && !inLegacy) {
-      // No Steam links to clone (the "No items match" panel): heading +
-      // plain rows at the top of the panel. Still never into a
-      // container that holds the input.
+      // No Steam links to clone (the "No items match" panel): plain
+      // rows at the top of the panel. Still never into a container
+      // that holds the input.
       if (!(input && contents.contains(input))) {
-        contents.insertBefore(heading, contents.firstChild);
+        const ref = contents.firstChild;
         for (const entry of candidates) {
-          contents.insertBefore(buildDropdownRow(entry, true, templateRow), heading.nextSibling);
+          contents.insertBefore(buildDropdownRow(entry, true, templateRow), ref);
         }
         inserted = true;
       }
     }
     if (!inserted) {
-      contents.appendChild(heading);
       for (const entry of candidates) contents.appendChild(buildDropdownRow(entry, !inLegacy));
     }
   }
