@@ -163,15 +163,17 @@
             <h3>Steam Delisted Search</h3>
             <p>Delisted games, back in Steam's own search results.</p>
           </div>
-          <span class="ver">v1.1.0</span>
+          <span class="ver">v1.2.0</span>
         </div>
         <p>
           Search the Steam store as usual: matching delisted titles
           appear styled like normal results, tagged "Delisted" and
           linking to their real store page — including ones removed
-          years ago, like F1 2018.
+          years ago, like F1 2018. Every row also has a "Community hub"
+          shortcut for games whose store page is gone.
         </p>
         <ul>
+          <li><strong>Community hub shortcut.</strong> A small link under the "Delisted" tag opens <code>steamcommunity.com/app/&lt;appid&gt;</code> in a new tab — for delisted games that kept their hub (and installable build) after the store page vanished.</li>
           <li><strong>One index fetch per page load.</strong> steam-tracker's removed-apps API, filtered to real games/software in the removed categories; banned, unreleased, test apps, and videos never reach the matcher. No cache, so data is never a day stale.</li>
           <li><strong>Renders straight from the index.</strong> No per-game lookups against Steam; rows just say "Delisted" (the API has no delist dates, release dates, or platforms).</li>
           <li><strong>Sits where Steam would have put it.</strong> Each delisted row slots in after the Steam result its title is closest to, sequels next to sequels.</li>

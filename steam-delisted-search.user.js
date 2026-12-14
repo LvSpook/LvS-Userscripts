@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.1.0
-// @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page.
+// @version      1.2.0
+// @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone.
 // @author       Luke V
 // @license      MIT
 // @downloadURL  https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-delisted-search.user.js
@@ -35,8 +35,16 @@
   // remains the source of truth for "which appids are gone".
   //
   // Rows render straight from THIS index (appid + name + type) — no
-  // per-candidate appdetails verification. The type field below does
-  // the DLC/video filtering up front, and the name-based junk filter
+  // per-candidate appdetails verification. Most rows link to the
+  // (removed) store page, but every row also carries a small
+  // "Community hub" link (steamcommunity.com/app/<appid>): plenty of
+  // delisted games were pulled from the store yet still have an
+  // installable build and a living community hub, so that link is the
+  // way into them when the store page itself is gone. Middle/ctrl-
+  // click it — a nested <a> is invalid HTML, so the hub link is a
+  // <span role="link"> that opens the hub from JS (see buildRow). The
+  // type field below does the DLC/video filtering up front, and the
+  // name-based junk filter
   // in run() drops packs/trials/keys before anything renders; both
   // are local checks on data already in hand, not extra requests.
   // Trade-off, accepted: a row may show a broken capsule when Steam
@@ -318,9 +326,47 @@
     delisted.className = 'sds-delisted-note';
     delisted.textContent = 'Delisted'; // tracker API carries no delist date
     price.appendChild(delisted);
+
+    // "Community hub" shortcut: many delisted games have no reachable
+    // store page but still have a community hub (and an installable
+    // build), e.g. steamcommunity.com/app/<appid>. A nested <a> inside
+    // the row's own <a> is invalid HTML and browsers break it apart,
+    // so this is a span acting as a link — clicks are stopped from
+    // bubbling into the row link and the hub is opened explicitly.
+    // Middle-click (auxclick, button 1) opens a new tab; a plain
+    // click opens in a new tab too rather than navigating away from
+    // the search you're browsing.
+    const hub = document.createElement('span');
+    hub.className = 'sds-hub-link';
+    hub.setAttribute('role', 'link');
+    hub.tabIndex = 0;
+    hub.dataset.hubAppid = appid;
+    hub.title = `Open the Steam Community hub for app ${appid}`;
+    hub.textContent = 'Community hub';
+    price.appendChild(hub);
     combined.appendChild(price);
 
     a.appendChild(combined);
+
+    // Hub-link behaviour (delegated handlers are OUTSIDE the row:
+    // Steam's own click handling on search rows expects the row <a>,
+    // so these listeners live on the span itself, not a parent).
+    const openHub = (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      // Plain click and ctrl/cmd+click both open a new tab; don't
+      // navigate this search away. Middle-click arrives via
+      // 'auxclick' below (a 'click' for button 1 isn't reliable).
+      window.open(`https://steamcommunity.com/app/${appid}`, '_blank', 'noopener');
+    };
+    hub.addEventListener('click', openHub);
+    hub.addEventListener('auxclick', (ev) => {
+      if (ev.button === 1) openHub(ev); // middle button
+    });
+    hub.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') openHub(ev);
+    });
+
     return a;
   }
 
@@ -337,6 +383,16 @@
     }
     .sds-delisted-note {
       font-size: 12px; color: #e8a33d; white-space: nowrap;
+    }
+    .sds-hub-link {
+      display: block; margin-top: 2px;
+      font-size: 12px; color: #d6e2ee; white-space: nowrap;
+      text-decoration: underline; text-underline-offset: 2px;
+      cursor: pointer;
+    }
+    .sds-hub-link:hover, .sds-hub-link:focus-visible {
+      color: #ffffff; text-decoration: underline;
+      outline: 1px solid rgba(139,185,224,.5); outline-offset: 2px;
     }
     /* Cloned from Steam's own store.css/search.css for
        .search_result_row, re-scoped to our class so the row is

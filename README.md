@@ -64,7 +64,10 @@ and a link to the game's CS.RIN.RU topic.
 `steam-delisted-search.user.js` makes delisted Steam games findable
 again: when you search the Steam store, matching delisted titles
 appear in the results styled like normal results, with a "Delisted"
-tag, linking to their real store page.
+tag, linking to their real store page. Each row also carries a
+"Community hub" shortcut (opens `steamcommunity.com/app/<appid>` in a
+new tab) for games whose store page is gone but whose community hub
+is still alive.
 
 ### Install
 

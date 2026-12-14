@@ -5,6 +5,14 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.2.0
+
+Every delisted row now also carries a **"Community hub"** shortcut
+(next to the amber "Delisted" tag, opens `steamcommunity.com/app/<appid>`
+in a new tab). Plenty of delisted games were pulled from the store but
+still have an installable build and a living community hub, so the
+store page link can be a dead end while the hub is the way in.
+
 ### What's New in v1.1.0
 
 Back from deletion, on a new data source: steam-tracker.com.
