@@ -3,35 +3,37 @@
 All notable changes to the scripts in this repo are recorded here. Each
 script follows [Semantic Versioning](https://semver.org/).
 
-## SteamDB Search Bar
+## Steam Delisted Search
 
 ### What's New in v1.1.0
 
-Optional "delisted only" toggle beside the search bar.
+Back from deletion, on a new data source: steam-tracker.com.
 
-- **Checkbox pins SteamDB's App Search to games only** (`a=app&type=1`),
-  remembered between visits. SteamDB's search page has no
-  removed/delisted filter of its own — its App Type/Category lists
-  were checked on 2026-12-14, and the `category=777` URL in old forum
-  posts is Valve's 2018 "low confidence" fake-games mark, not
-  delisted games, so the script does not use it. The toggle narrows
-  the noise; removed games are still identified by SteamDB's own
-  marking in its results.
+- **Index now comes from steam-tracker's public API**
+  (`api?action=GetAppList`), which has tracked removed apps for
+  years. The old KevinBatdorf datasets only start in Feb 2024, so
+  anything delisted earlier — F1 2018 (removed Mar 2022) — could
+  never appear. Live games (F1 24/25) are correctly absent.
+- **No more per-candidate Steam checks.** Rows render straight from
+  the index (appid + name). Categories and types are filtered at
+  load (Purchase disabled / Delisted / Delisted software /
+  F2P (unavailable), games + software only; banned, unreleased,
+  test, and video rows are dropped), and the name-based junk filter
+  (DLC, packs, trials, keys) still runs locally. Trade-off: no
+  release date or platform line, and rows just say "Delisted"
+  (the API has no delist date).
+- **No cache.** One JSON fetch per page load, reused by every run —
+  data is never a day stale.
+
+### What's New in v1.0.7
+
+Search stopped hitching (prepared keys) and results appeared
+progressively instead of all at once.
 
 ### What's New in v1.0.0
 
-First release: a second search bar beside Steam's own on the Steam
-store, searching SteamDB for you.
-
-- **Real form submit, no fetching.** Enter sends a normal GET to
-  `https://steamdb.info/search/` in a new tab, exactly as if you'd
-  typed the URL yourself. The script never fetches, parses or
-  renders anything from SteamDB — so nothing to scrape with, by
-  design, per SteamDB's FAQ.
-- **Slots in beside the native bars.** On search pages it mounts right
-  after Steam's `.searchbar_left`; elsewhere it appends into the
-  global header row. Steam's React header renders late, so mounting
-  retries briefly before giving up on that page.
+First release: delisted games appear natively in Steam search
+results, tagged "Delisted", linking to their real store page.
 
 ## Steam Crack Status
 

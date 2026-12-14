@@ -156,34 +156,32 @@
         </div>
       </article>
 
-      <article class="script-card" id="steamdb-search-bar">
+      <article class="script-card" id="steam-delisted-search">
         <div class="script-head">
           <svg class="icon ico" aria-hidden="true"><use href="#i-game"/></svg>
           <div>
-            <h3>SteamDB Search Bar</h3>
-            <p>A second search bar that searches SteamDB, right beside Steam's own.</p>
+            <h3>Steam Delisted Search</h3>
+            <p>Delisted games, back in Steam's own search results.</p>
           </div>
           <span class="ver">v1.1.0</span>
         </div>
         <p>
-          Type a term and press Enter: SteamDB's search results open in a
-          new tab, and you click through with SteamDB's own Store button
-          to the game's Steam page — delisted ones included. Nothing is
-          fetched or scraped; it's a plain form submit to SteamDB's own
-          search, exactly like typing the URL yourself. An optional
-          "delisted only" toggle narrows the search to games first.
+          Search the Steam store as usual: matching delisted titles
+          appear styled like normal results, tagged "Delisted" and
+          linking to their real store page — including ones removed
+          years ago, like F1 2018.
         </p>
         <ul>
-          <li><strong>Real navigation, no scraping.</strong> The script never touches SteamDB's pages — SteamDB's FAQ forbids scraping/crawling, so the design makes it impossible rather than promising.</li>
-          <li><strong>Delisted toggle is honest.</strong> SteamDB has no removed-only filter (the old <code>category=777</code> links are Valve's 2018 "low confidence" fake-games mark), so the toggle pins results to games; removed titles are marked in SteamDB's own results.</li>
-          <li><strong>Sits beside Steam's bars.</strong> After the native search input on search pages, in the header elsewhere — with a brief retry while Steam's React header renders.</li>
+          <li><strong>One index fetch per page load.</strong> steam-tracker's removed-apps API, filtered to real games/software in the removed categories; banned, unreleased, test apps, and videos never reach the matcher. No cache, so data is never a day stale.</li>
+          <li><strong>Renders straight from the index.</strong> No per-game lookups against Steam; rows just say "Delisted" (the API has no delist dates, release dates, or platforms).</li>
+          <li><strong>Sits where Steam would have put it.</strong> Each delisted row slots in after the Steam result its title is closest to, sequels next to sequels.</li>
         </ul>
         <div class="cta-row script-actions">
-          <a class="btn btn-primary" href="https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steamdb-search-bar.user.js">
+          <a class="btn btn-primary" href="https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-delisted-search.user.js">
             <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
-            Install SteamDB Search Bar — one click, auto-updates
+            Install Steam Delisted Search — one click, auto-updates
           </a>
-          <a class="btn btn-ghost" href="https://github.com/LvSpook/LvS-Userscripts/blob/main/steamdb-search-bar.user.js">
+          <a class="btn btn-ghost" href="https://github.com/LvSpook/LvS-Userscripts/blob/main/steam-delisted-search.user.js">
             Read the source
             <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg>
           </a>
@@ -303,7 +301,7 @@
           </thead>
           <tbody>
             <tr><td><code>steam-crack-status.user.js</code></td><td>Steam Crack Status — the first script, at the top level so its raw URL installs directly.</td></tr>
-            <tr><td><code>steamdb-search-bar.user.js</code></td><td>SteamDB Search Bar — searches SteamDB from beside Steam's own search bar.</td></tr>
+            <tr><td><code>steam-delisted-search.user.js</code></td><td>Steam Delisted Search — shows delisted games natively in Steam search results.</td></tr>
                         <tr><td><code>README.md</code> · <code>CHANGELOG.md</code></td><td>What each script does, and what changed in each version.</td></tr>
             <tr><td><code>docs/</code></td><td>This page. Add a card here when a script lands.</td></tr>
           </tbody>
