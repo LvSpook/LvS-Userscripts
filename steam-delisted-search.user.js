@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.4.8
+// @version      1.4.9
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone. Also appears in the header search dropdown while typing, but only when a delisted match fits the query better than anything Steam suggests.
 // @author       LvSpook
 // @license      MIT
@@ -404,15 +404,15 @@
       text-transform: uppercase; color: #8f98a3;
       border-top: 1px solid rgba(0,0,0,.35);
     }
-    .sds-dropdown-row, .sds-dropdown-row:hover {
+    .sds-dropdown-row:not(.sds-dd-panel-row), .sds-dropdown-row:not(.sds-dd-panel-row):hover {
       display: flex; flex-direction: row; align-items: center; gap: 8px;
       padding: 4px 10px; text-decoration: none; color: #c7d5e0;
       font-family: "Motiva Sans", Sans-serif; font-size: 13px;
     }
-    .sds-dropdown-row:hover { background: rgba(0,0,0,.4); }
-    .sds-dropdown-row .sds-dd-img { flex: 0 0 auto; width: 120px; height: 45px; object-fit: cover; display: block; }
-    .sds-dropdown-row .sds-dd-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .sds-dropdown-row .sds-dd-note { flex: 0 0 auto; font-size: 12px; color: #e8a33d; white-space: nowrap; }
+    .sds-dropdown-row:not(.sds-dd-panel-row):hover { background: rgba(0,0,0,.4); }
+    .sds-dropdown-row:not(.sds-dd-panel-row) .sds-dd-img { flex: 0 0 auto; width: 120px; height: 45px; object-fit: cover; display: block; }
+    .sds-dropdown-row:not(.sds-dd-panel-row) .sds-dd-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sds-dropdown-row:not(.sds-dd-panel-row) .sds-dd-note { flex: 0 0 auto; font-size: 12px; color: #e8a33d; white-space: nowrap; }
     /* Current React panel rows (v1.4.5/v1.4.6): rows are clones of
        Steam's own, so Steam's stylesheet sizes them. Our rules here
        must only tag them for cleanup, never re-layout them: no width,
