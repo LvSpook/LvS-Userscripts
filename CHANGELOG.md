@@ -5,6 +5,19 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Crack Status
 
+### What's New in v2.1.2
+
+Listing dots get a proper hover tooltip, and the install/update URLs moved to a CDN.
+
+- **Hover a dot on your wishlist or search results** and you now get a small
+  card — the status in its colour, plus who cracked it / when it was removed
+  — instead of the browser's plain, slow native tooltip.
+- **Install and update URLs now point at jsDelivr**, which serves the file as
+  real JavaScript. GitHub's raw host serves it as plain text, which some
+  managers (notably ScriptCat's "Import from URL") reject. If you installed
+  from the old raw link, reinstall once from the new one so auto-updates
+  stick.
+
 ### What's New in v2.1.1
 
 Listing dots actually appear now, and Protection Removed reads PCGamingWiki.

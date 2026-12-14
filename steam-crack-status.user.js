@@ -1,12 +1,12 @@
 // ==UserScript==
 // @name         Steam Crack Status
 // @namespace    https://github.com/LvSpook
-// @version      2.1.1
+// @version      2.1.2
 // @description  Adds a Steam-styled crack / protection status button to game pages. Click it for status details and the game's CS.RIN.RU topic.
 // @author       Luke V
 // @license      MIT
-// @downloadURL  https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-crack-status.user.js
-// @updateURL    https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-crack-status.user.js
+// @downloadURL  https://cdn.jsdelivr.net/gh/LvSpook/LvS-Userscripts@main/steam-crack-status.user.js
+// @updateURL    https://cdn.jsdelivr.net/gh/LvSpook/LvS-Userscripts@main/steam-crack-status.user.js
 // @match        https://store.steampowered.com/app/*
 // @match        https://steamcommunity.com/app/*
 // @match        https://store.steampowered.com/search/*
@@ -206,19 +206,57 @@
   }
 
   const DOT_LABELS = { cracked: 'Cracked', removed: 'Protection removed', bypass: 'Hypervisor bypass', 'protected-old': 'Not cracked', 'protected-recent': 'Not cracked yet' };
-  function statusDotKey(data) {
+  function statusInfo(data) {
     if (!data || data.missing) return null;
-    const k = classify(data).key;
-    return (k === 'cracked' || k === 'removed' || k === 'bypass' || k === 'protected-old' || k === 'protected-recent') ? k : null;
+    const c = classify(data);
+    return (c.key === 'cracked' || c.key === 'removed' || c.key === 'bypass' || c.key === 'protected-old' || c.key === 'protected-recent') ? c : null;
   }
-  function addDot(row, key) {
+
+  // One shared hover tooltip for every listing dot (the native title
+  // attribute was too slow and carried no detail). Built once, repositioned
+  // per dot, hidden on mouseleave. Text is set via textContent only.
+  let dotTipEl = null;
+  function dotTooltip() {
+    if (!dotTipEl) {
+      dotTipEl = document.createElement('div');
+      dotTipEl.className = 'scs-dot-tip';
+      dotTipEl.hidden = true;
+      document.body.appendChild(dotTipEl);
+    }
+    return dotTipEl;
+  }
+  function hideDotTip() { if (dotTipEl) dotTipEl.hidden = true; }
+  function showDotTip(dot, info, data) {
+    const tip = dotTooltip();
+    tip.dataset.status = info.key;
+    tip.replaceChildren();
+    const head = document.createElement('div');
+    head.className = 'scs-dot-tip-head';
+    head.textContent = info.label || DOT_LABELS[info.key] || 'Crack status';
+    tip.appendChild(head);
+    const sub = document.createElement('div');
+    const who = englishGroupText(data);
+    const dateText = data.pcgwRemovedDate ? `Removed ${data.pcgwRemovedDate}`
+      : data.crack_date ? fmtDate(String(data.crack_date).slice(0, 10)) : '';
+    const bits = [who && info.key === 'cracked' ? `by ${who}` : '', dateText].filter(Boolean);
+    sub.textContent = bits.length ? bits.join(' · ') : (info.sub || '');
+    if (sub.textContent) tip.appendChild(sub);
+    tip.hidden = false;
+    const r = dot.getBoundingClientRect();
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    tip.style.left = Math.max(8, Math.min(r.left, window.innerWidth - tw - 12)) + 'px';
+    tip.style.top = (r.bottom + th + 14 <= window.innerHeight ? r.bottom + 8 : Math.max(8, r.top - th - 8)) + 'px';
+  }
+
+  function addDot(row, info, data) {
     if (row.querySelector('.scs-list-dot')) return;
     const host = row.querySelector('.title, .gameListRowTitle') || row;
     const dot = document.createElement('span');
     dot.className = 'scs-list-dot';
-    dot.dataset.status = key;
-    dot.title = DOT_LABELS[key] || 'Crack status';
-    dot.setAttribute('aria-label', dot.title);
+    dot.dataset.status = info.key;
+    dot.setAttribute('aria-label', info.label || DOT_LABELS[info.key] || 'Crack status');
+    dot.addEventListener('mouseenter', () => showDotTip(dot, info, data));
+    dot.addEventListener('mouseleave', hideDotTip);
     host.insertBefore(dot, host.firstChild);
   }
 
@@ -234,8 +272,8 @@
       const title = listingTitle(row) || await listingGameTitle(appId);
       if (!title) return;
       const data = await fetchStatus(appId, title);
-      const key = statusDotKey(data);
-      if (key) addDot(row, key);
+      const info = statusInfo(data);
+      if (info) addDot(row, info, data);
     } catch { /* best-effort */ }
   }
 
@@ -571,6 +609,16 @@
     .scs-list-dot[data-status="removed"] { background: #67c1f5; box-shadow: 0 0 6px rgba(103,193,245,.8); }
     .scs-list-dot[data-status="bypass"], .scs-list-dot[data-status="protected-recent"] { background: #ffb321; }
     .scs-list-dot[data-status="protected-old"] { background: #f87171; }
+    /* Listing-dot hover tooltip (one shared element, see showDotTip) */
+    .scs-dot-tip { position: fixed; z-index: 999999; max-width: 280px; padding: 8px 11px; border-radius: 3px;
+      background: rgba(23,26,33,.97); border: 1px solid #000; box-shadow: 0 4px 16px rgba(0,0,0,.6);
+      color: #c7d5e0; font: 12px/1.45 "Motiva Sans", Arial, sans-serif; pointer-events: none; }
+    .scs-dot-tip-head { font-weight: 700; color: #fff; margin-bottom: 2px; }
+    .scs-dot-tip[data-status="cracked"] .scs-dot-tip-head { color: #beee11; }
+    .scs-dot-tip[data-status="removed"] .scs-dot-tip-head { color: #67c1f5; }
+    .scs-dot-tip[data-status="bypass"] .scs-dot-tip-head,
+    .scs-dot-tip[data-status="protected-recent"] .scs-dot-tip-head { color: #ffb321; }
+    .scs-dot-tip[data-status="protected-old"] .scs-dot-tip-head { color: #f87171; }
   `);
 
   /* ------------------------------------------------------------------ */
