@@ -98,6 +98,16 @@ results, tagged "Delisted", linking to their real store page.
 
 ## Steam Crack Status
 
+### What's New in v2.2.1
+
+Fixed the delisted-row dot selector (v2.2.0 used the wrong class
+name, so dots still never fired there), made a click while the
+button is still loading do nothing instead of opening GameStatus,
+and sped the button up further: the title lookup now runs in
+parallel instead of serially, and the corroborating trackers
+(CrackWatcher, PCGW removal, CrackRelease, CS.RIN.RU topic) run in
+the background after the first paint instead of gating it.
+
 ### What's New in v2.2.0
 
 Crack dots now appear on the delisted rows added by Steam Delisted
