@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.4.11
+// @version      1.4.12
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone. Also appears in the header search dropdown while typing, but only when a delisted match fits the query better than anything Steam suggests.
 // @author       LvSpook
 // @license      MIT
@@ -428,6 +428,20 @@
       display: flex; flex-direction: column; justify-content: center;
       flex: 1 1 auto; min-width: 0; padding: 4px 0;
     }
+    /* v1.4.12: hand-built rows for the no-Steam-results panel. Mirror
+       Steam's current suggestion rows (capsule left, name over the
+       amber tag) since there is no Steam row to clone. */
+    .sds-dropdown-row.sds-dd-panel-plain {
+      display: flex; flex-direction: row; align-items: center; gap: 10px;
+      padding: 4px 10px; text-decoration: none; color: #c7d5e0;
+      font-family: "Motiva Sans", Sans-serif; font-size: 13px;
+      box-sizing: border-box; width: 100%;
+    }
+    .sds-dropdown-row.sds-dd-panel-plain:hover { background: rgba(0,0,0,.4); }
+    .sds-dropdown-row.sds-dd-panel-plain .sds-dd-img { flex: 0 0 auto; width: 120px; height: 45px; object-fit: cover; display: block; }
+    .sds-dropdown-row.sds-dd-panel-plain .sds-dd-text { display: flex; flex-direction: column; justify-content: center; flex: 1 1 auto; min-width: 0; }
+    .sds-dropdown-row.sds-dd-panel-plain .sds-dd-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sds-dropdown-row.sds-dd-panel-plain .sds-dd-note { flex: 0 0 auto; margin-left: auto; font-size: 12px; color: #e8a33d; white-space: nowrap; }
     .sds-dropdown-heading.sds-dd-panel-heading {
       border-top: none; margin-top: 4px; padding: 6px 10px 8px; color: #c7d5e0;
     }
@@ -612,6 +626,11 @@
   const DROPDOWN_CLASS = 'sds-dropdown-section';
   const DROPDOWN_ROW_CLASS = 'sds-dropdown-row';
   const MAX_DROPDOWN_ROWS = 5;
+  // v1.4.12: signature of the rows we last rendered (query + appids).
+  // A re-run that would produce the same rows must be a no-op — wiping
+  // and re-inserting on every observer ping recreated the row under
+  // the cursor, flashing it on hover and breaking clicks mid-press.
+  let ddRenderedSig = null;
   let ddTimer = null;
   let ddToken = 0;
 
@@ -828,7 +847,12 @@
       return a;
     }
     const a = document.createElement('a');
-    a.className = DROPDOWN_ROW_CLASS + ' match ds_collapse_flag';
+    // v1.4.12: panelRow=true with no template (the "No items match"
+    // case) must still get the panel-row class — without it these rows
+    // inherit Steam's legacy .match layout, sit above the heading,
+    // and don't behave like Steam's clickable suggestion rows.
+    a.className = DROPDOWN_ROW_CLASS + ' match ds_collapse_flag'
+      + (panelRow ? ' sds-dd-panel-plain' : '');
     a.setAttribute('data-ds-appid', appid);
     a.dataset.sdsDelisted = '1';
     a.href = href;
@@ -843,8 +867,18 @@
     const note = document.createElement('span');
     note.className = 'sds-delisted-note sds-dd-note';
     note.textContent = tag;
-    a.appendChild(name);
-    a.appendChild(note);
+    if (panelRow) {
+      // Layout: capsule | name (left) ... tag (right), like Steam's
+      // rows. The wrapper keeps the name from stretching the tag out.
+      const text = document.createElement('span');
+      text.className = 'sds-dd-text';
+      text.appendChild(name);
+      a.appendChild(text);
+      a.appendChild(note);
+    } else {
+      a.appendChild(name);
+      a.appendChild(note);
+    }
     return a;
   }
 
@@ -928,7 +962,12 @@
       || (String(x.e.name).length - String(y.e.name).length)
       || x.e.name.localeCompare(y.e.name));
     const candidates = scored.slice(0, MAX_DROPDOWN_ROWS).map((s) => s.e);
-    if (!candidates.length) return;
+    if (!candidates.length) {
+      document.querySelectorAll('.' + DROPDOWN_CLASS + ', .' + DROPDOWN_ROW_CLASS)
+        .forEach((el) => el.remove());
+      ddRenderedSig = null;
+      return;
+    }
 
     // The gate (approved rule m02539): our best must strictly beat
     // Steam's best suggestion under identical ranking — lower rank
@@ -949,12 +988,34 @@
     const beats = steamBestRank === 99
       || ourBest.rank < steamBestRank
       || (ourBest.rank === steamBestRank && String(ourBest.e.name).length < steamBestLen);
-    if (!beats) return;
+    if (!beats) {
+      document.querySelectorAll('.' + DROPDOWN_CLASS + ', .' + DROPDOWN_ROW_CLASS)
+        .forEach((el) => el.remove());
+      ddRenderedSig = null;
+      return;
+    }
     if (stale()) return;
 
     if (stale()) return;
     contents = findDropdownPanel(input) || contents;
     if (!contents.isConnected) return;
+    // v1.4.12 anti-flash guard: same query + same candidate appids
+    // already rendered in this (connected) panel → leave the rows
+    // exactly where they are. Rebuilding them under the cursor is
+    // what flashed on hover and swallowed clicks.
+    const sig = query + '|' + candidates.map((e) => e.appid).join(',');
+    if (sig === ddRenderedSig) {
+      const live = [...contents.querySelectorAll('.' + DROPDOWN_ROW_CLASS)];
+      if (live.length === candidates.length
+        && live.every((el) => el.isConnected && contents.contains(el))) {
+        return;
+      }
+    }
+    // Replacing: clear document-wide first (orphans from a wrong
+    // panel on an earlier pass — the v1.4.8 stray strip), then render.
+    document.querySelectorAll('.' + DROPDOWN_CLASS + ', .' + DROPDOWN_ROW_CLASS)
+      .forEach((el) => el.remove());
+    if (stale()) return;
     const legacyEl = $('#search_suggestion_contents');
     const inLegacy = Boolean(legacyEl && isVisibleEl(legacyEl));
     // v1.4.10: no "Delisted" heading in the dropdown (user call) — our
@@ -1005,12 +1066,22 @@
     }
     if (!inserted && !inLegacy) {
       // No Steam links to clone (the "No items match" panel): plain
-      // rows at the top of the panel. Still never into a container
-      // that holds the input.
+      // rows. v1.4.12: insert AFTER Steam's "Search results" heading
+      // (inside the heading's parent, like Steam's own rows) instead
+      // of at contents.firstChild, which put them above the heading
+      // and outside Steam's clickable results structure. Still never
+      // into a container that holds the input.
       if (!(input && contents.contains(input))) {
-        const ref = contents.firstChild;
+        let ref = null;
+        let parent = contents;
+        const head = [...contents.querySelectorAll('div, span, h2, h3')]
+          .find((el) => (el.textContent || '').trim() === 'Search results' && el.parentElement);
+        if (head && head.parentElement && !(input && head.parentElement.contains(input))) {
+          parent = head.parentElement;
+          ref = head.nextSibling;
+        }
         for (const entry of candidates) {
-          contents.insertBefore(buildDropdownRow(entry, true, templateRow), ref);
+          parent.insertBefore(buildDropdownRow(entry, true, templateRow), ref);
         }
         inserted = true;
       }
@@ -1018,6 +1089,7 @@
     if (!inserted) {
       for (const entry of candidates) contents.appendChild(buildDropdownRow(entry, !inLegacy));
     }
+    ddRenderedSig = sig;
   }
 
   function scheduleDropdown() {
@@ -1051,9 +1123,15 @@
     ddObservedPanels.add(contents);
     const obs = new MutationObserver((muts) => {
       // Ignore our own injection, re-run on Steam's re-renders.
+      // v1.4.12: our rows are <a> clones or <a>s inside wrapper divs,
+      // so "is ours" must check the node AND its subtree — a wrapper
+      // with no marker class made every one of our inserts look like
+      // a Steam change and looped the rebuild (hover flash).
+      const isOurs = (n) => n.nodeType !== 1
+        || (n.classList && (n.classList.contains(DROPDOWN_CLASS) || n.classList.contains(DROPDOWN_ROW_CLASS)))
+        || (n.querySelector && n.querySelector('.' + DROPDOWN_CLASS + ', .' + DROPDOWN_ROW_CLASS));
       const steamChanged = muts.some((m) =>
-        [...m.addedNodes, ...m.removedNodes].some((n) =>
-          n.nodeType !== 1 || (n.classList && !n.classList.contains(DROPDOWN_CLASS) && !n.classList.contains(DROPDOWN_ROW_CLASS))));
+        [...m.addedNodes, ...m.removedNodes].some((n) => !isOurs(n)));
       if (steamChanged) scheduleDropdown();
     });
     obs.observe(contents, { childList: true, subtree: true });
