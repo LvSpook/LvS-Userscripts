@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.2.1
+// @version      1.2.2
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone.
 // @author       Luke V
 // @license      MIT
@@ -517,7 +517,7 @@
     scored.sort((x, y) => x.rank - y.rank
       || (String(x.e.name).length - String(y.e.name).length)
       || x.e.name.localeCompare(y.e.name));
-    const candidates = scored.slice(0, Math.max(MAX_RESULTS, CANDIDATE_CAP)).map((s) => s.e);
+    const candidates = scored.map((s) => s.e);
 
     if (!candidates.length) return;
 
@@ -526,7 +526,7 @@
     // no per-candidate network work left to batch progressively.
     if (stale()) return;
     lastRendered.query = null;
-    insertRows(container, candidates.slice(0, MAX_RESULTS).map((entry) => ({ entry })));
+    insertRows(container, candidates.map((entry) => ({ entry })));
     lastRendered.query = query;
   }
 

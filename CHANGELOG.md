@@ -5,6 +5,11 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.2.2
+
+Removed the 10-row cap: every delisted match for your search now
+shows (a search for "f1" alone has 16 — it was hiding 6 of them).
+
 ### What's New in v1.2.1
 
 - **Rows link where the game actually lives.** "Purchase disabled"
