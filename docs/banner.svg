@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="LvS Userscripts — small scripts that live in your browser">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f0f11"/><stop offset="55%" stop-color="#0c0c0e"/><stop offset="100%" stop-color="#09090b"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.85" cy="0.15" r="0.65">
+      <stop offset="0%" stop-color="#e8b93e" stop-opacity="0.16"/><stop offset="100%" stop-color="#e8b93e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="name" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#f2d98a"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="320" fill="url(#bg)"/>
+  <rect width="1200" height="320" fill="url(#glow)"/>
+  <g stroke="#e8b93e" stroke-opacity="0.06" stroke-width="1">
+    <path d="M0 80h1200M0 160h1200M0 240h1200"/>
+    <path d="M240 0v320M480 0v320M720 0v320M960 0v320"/>
+  </g>
+  <g transform="translate(990 160)">
+    <rect x="-78" y="-78" width="156" height="156" rx="22" fill="none" stroke="#e8b93e" stroke-opacity="0.35" stroke-width="2"/>
+    <path d="M-28 -34 L-62 0 L-28 34" fill="none" stroke="#e8b93e" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M28 -34 L62 0 L28 34" fill="none" stroke="#e8b93e" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M12 -38 L-12 38" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
+  </g>
+  <text x="64" y="92" font-family="Consolas, 'Cascadia Mono', ui-monospace, monospace" font-size="15" fill="#e8b93e" fill-opacity="0.75" letter-spacing="3.5">BROWSER USERSCRIPTS</text>
+  <text x="64" y="172" font-family="'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="74" font-weight="800" letter-spacing="-2" fill="url(#name)">LvS Userscripts</text>
+  <text x="64" y="214" font-family="'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" fill="#a2a2a8">Small scripts that live in your browser and do one job well.</text>
+  <text x="64" y="248" font-family="'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="24" fill="#a2a2a8">Tampermonkey and Violentmonkey · Chrome, Edge and Brave</text>
+  <path d="M0 296h1200" stroke="#e8b93e" stroke-opacity="0.3" stroke-width="1"/>
+  <g fill="#e8b93e" fill-opacity="0.14">
+    <path d="M-24 320 L22 296 H42 L-4 320 Z"/><path d="M46 320 L92 296 H112 L66 320 Z"/><path d="M116 320 L162 296 H182 L136 320 Z"/><path d="M186 320 L232 296 H252 L206 320 Z"/><path d="M256 320 L302 296 H322 L276 320 Z"/><path d="M326 320 L372 296 H392 L346 320 Z"/><path d="M396 320 L442 296 H462 L416 320 Z"/><path d="M466 320 L512 296 H532 L486 320 Z"/><path d="M536 320 L582 296 H602 L556 320 Z"/><path d="M606 320 L652 296 H672 L626 320 Z"/><path d="M676 320 L722 296 H742 L696 320 Z"/><path d="M746 320 L792 296 H812 L766 320 Z"/><path d="M816 320 L862 296 H882 L836 320 Z"/><path d="M886 320 L932 296 H952 L906 320 Z"/><path d="M956 320 L1002 296 H1022 L976 320 Z"/><path d="M1026 320 L1072 296 H1092 L1046 320 Z"/><path d="M1096 320 L1142 296 H1162 L1116 320 Z"/><path d="M1166 320 L1212 296 H1232 L1186 320 Z"/>
+  </g>
+</svg>

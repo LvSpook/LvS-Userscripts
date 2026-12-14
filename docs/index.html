@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LvS Userscripts — small scripts that live in your browser</title>
+<meta name="description" content="Userscripts for Chrome, Edge and Brave. Steam Crack Status puts a crack/protection status button on Steam game pages, with one click to the game's CS.RIN.RU topic.">
+<meta name="theme-color" content="#0c0c0d" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta property="og:title" content="LvS Userscripts">
+<meta property="og:description" content="One repo, one job per script. Start with Steam Crack Status.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="banner.svg">
+<meta property="og:url" content="https://lvspook.github.io/LvS-Userscripts/">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/inter-tight-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script>
+  (function () {
+    try {
+      var saved = localStorage.getItem("lvs-userscripts-theme");
+      if (saved === "light" || saved === "dark") {
+        document.documentElement.setAttribute("data-theme", saved);
+      }
+    } catch (e) {}
+  })();
+</script>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M8 16 16 8"/><path d="M9 8h7v7"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M7.5 10l2.5 2.2-2.5 2.2"/><path d="M12.5 14.5h4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4.5"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.5.5l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.7 1.7"/><path d="M14 10a4.5 4.5 0 0 0-6.5-.5l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.7-1.7"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3.5 13.7 9l5.5 1.7-5.5 1.7L12 18l-1.7-5.6L4.8 10.7 10.3 9Z"/><path d="M18.5 16.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7Z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M2.5 12h2M19.5 12h2M4.2 19.8l1.4 1.4M18.4 5.6l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></symbol>
+    <symbol id="i-game" viewBox="0 0 24 24"><path d="M6 9h12a5 5 0 0 1 5 5c0 2-1.4 3.5-3.2 3.5-1 0-1.9-.4-2.6-1.1L15.9 15H8.1l-1.3 1.4c-.7.7-1.6 1.1-2.6 1.1C2.4 17.5 1 16 1 14a5 5 0 0 1 5-5Z"/><path d="M7 11v4M5 13h4"/><circle cx="16" cy="11.5" r="0.6"/><circle cx="18.2" cy="13.7" r="0.6"/></symbol>
+  </defs>
+</svg>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<nav class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top">
+      <img src="logo.svg" alt="" width="26" height="26">
+      <span><b>LvS</b> Userscripts</span>
+    </a>
+    <div class="nav-links">
+      <a href="#scripts">Scripts</a>
+      <a href="#install">Install</a>
+      <a href="#how">How it works</a>
+      <a href="#adding">Adding a script</a>
+      <a href="https://github.com/LvSpook">More tools</a>
+    </div>
+    <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle colour scheme" title="Toggle colour scheme">
+      <svg class="icon to-light" aria-hidden="true"><use href="#i-sun"/></svg>
+      <svg class="icon to-dark" aria-hidden="true"><use href="#i-moon"/></svg>
+    </button>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap hero-inner">
+    <div class="preview">
+      <img src="banner.svg" alt="LvS Userscripts: a gold code bracket mark next to the name" width="1200" height="320">
+    </div>
+
+    <h1>One repo. <em>One job per script.</em></h1>
+    <p class="lede">
+      These are the little things I kept rewriting by hand: a Steam page that
+      tells you at a glance whether a game is cracked, protected or still
+      waiting. Each script is a single readable file, installable straight
+      from this repo with Tampermonkey or Violentmonkey — no account, no
+      build step, nothing phoning home.
+    </p>
+
+    <div class="pill-row">
+      <span class="pill">Chrome</span>
+      <span class="pill">Edge</span>
+      <span class="pill">Brave</span>
+      <span class="pill warn">Tampermonkey · Violentmonkey</span>
+    </div>
+
+    <div class="cta-row">
+      <a class="btn btn-primary" href="#scripts">
+        <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+        See the scripts
+      </a>
+      <a class="btn btn-ghost" href="https://github.com/LvSpook/LvS-Userscripts">
+        View on GitHub
+        <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+
+    <section id="scripts">
+      <div class="section-head">
+        <h2>Scripts in this repo</h2>
+        <p>Every file at the top level is a script you can install. New ones land here first.</p>
+      </div>
+
+      <article class="script-card">
+        <div class="script-head">
+          <svg class="icon ico" aria-hidden="true"><use href="#i-game"/></svg>
+          <div>
+            <h3>Steam Crack Status</h3>
+            <p>A Steam-styled status button on game pages.</p>
+          </div>
+          <span class="ver">v2.0.0</span>
+        </div>
+        <p>
+          On Steam store pages and community app hubs, a small button sits beside
+          Community Hub and the wishlist. Its colour is the answer at a glance —
+          cracked, bypassed, protected, or not out yet — and clicking it opens a
+          panel with the protection, who cracked it, the release and crack dates,
+          and the game's CS.RIN.RU topic.
+        </p>
+        <ul>
+          <li><strong>Status from the trackers, not a download.</strong> GameStatus.info leads, CrackWatcher corroborates, CrackRelease fills gaps. A live report beats a stale “uncracked”.</li>
+          <li><strong>One link in the panel:</strong> the game's real CS.RIN.RU topic, resolved live in your logged-in browser and accepted only when a topic title contains the full game name. No match falls back to the sorted search page, never a wrong topic.</li>
+          <li><strong>Cached for a day, misses never cached</strong> — a game tracked tomorrow shows on the next visit.</li>
+        </ul>
+        <div class="cta-row script-actions">
+          <a class="btn btn-primary" href="https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-crack-status.user.js">
+            <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+            Install Steam Crack Status
+          </a>
+          <a class="btn btn-ghost" href="https://github.com/LvSpook/LvS-Userscripts/blob/main/steam-crack-status.user.js">
+            Read the source
+            <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg>
+          </a>
+        </div>
+      </article>
+    </section>
+
+    <section id="install">
+      <div class="section-head">
+        <h2>Install</h2>
+        <p>About a minute, once per browser. Updates arrive when the manager checks for them.</p>
+      </div>
+
+      <div class="notice">
+        <svg class="icon ico" aria-hidden="true"><use href="#i-terminal"/></svg>
+        <div>
+          <strong>1. Get a userscript manager</strong>
+          <p>
+            <a href="https://www.tampermonkey.net/">Tampermonkey</a> or
+            <a href="https://violentmonkey.github.io/">Violentmonkey</a>, either will do
+            in Chrome, Edge or Brave.
+          </p>
+        </div>
+      </div>
+
+      <div class="notice">
+        <svg class="icon ico" aria-hidden="true"><use href="#i-plus"/></svg>
+        <div>
+          <strong>2. Open the script and accept</strong>
+          <p>
+            Use the <strong>Install</strong> button above. Your manager opens its install
+            page with the whole file — check the name and version, then click Install.
+            Prefer to look first? The
+            <a href="https://github.com/LvSpook/LvS-Userscripts/blob/main/steam-crack-status.user.js">source on GitHub</a>
+            is the same file, readable end to end.
+          </p>
+        </div>
+      </div>
+
+      <div class="notice">
+        <svg class="icon ico" aria-hidden="true"><use href="#i-shield"/></svg>
+        <div>
+          <strong>3. Visit a Steam game page</strong>
+          <p>
+            Open any game on the store or its community hub. The status button appears
+            beside Community Hub; click it for the details panel. First look-up can
+            take a moment while the trackers answer.
+          </p>
+        </div>
+      </div>
+
+      <p class="note">
+        No manager yet? Install one from its site, come back, and open the raw file —
+        the manager picks it up automatically. The raw link is
+        <code>raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-crack-status.user.js</code>.
+      </p>
+    </section>
+
+    <section id="how">
+      <div class="section-head">
+        <h2>How Steam Crack Status works</h2>
+        <p>Read the status, not the download. The panel never guesses a topic.</p>
+      </div>
+
+      <div class="grid">
+        <div class="card">
+          <h3><svg class="icon ico" aria-hidden="true"><use href="#i-shield"/></svg> Where the status comes from</h3>
+          <ul>
+            <li><strong>GameStatus.info</strong> is the primary source for protection and crack state.</li>
+            <li><strong>CrackWatcher</strong> corroborates bypasses it may spell differently.</li>
+            <li><strong>CrackRelease</strong> is only consulted when nothing else has the game.</li>
+            <li>A live bypass or crack report wins over a stale “uncracked” result, and cracked-by is shown in English only.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3><svg class="icon ico" aria-hidden="true"><use href="#i-link"/></svg> The CS.RIN.RU link</h3>
+          <ul>
+            <li>The panel links to the game's <strong>actual topic</strong>, not a search page.</li>
+            <li>It is resolved live in your browser, newest topics first, and only a title containing the full game name is accepted.</li>
+            <li>Pinned and sidebar topics on the search page are ignored — that is how a wrong topic once won.</li>
+            <li>Logged out or no exact match? You get the sorted search page instead of a gamble.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3><svg class="icon ico" aria-hidden="true"><use href="#i-terminal"/></svg> Caching</h3>
+          <ul>
+            <li>Successful results are cached for 24 hours, keyed to the game.</li>
+            <li><strong>Misses are not cached at all.</strong> A game tracked tomorrow shows up on the next visit.</li>
+            <li>The script runs at <code>document-idle</code> and only on Steam store app pages and community app hubs.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3><svg class="icon ico" aria-hidden="true"><use href="#i-lock"/></svg> What it never does</h3>
+          <ul>
+            <li><strong>Nothing is downloaded.</strong> It reads status pages and opens the one topic link you click.</li>
+            <li>No account, no keys, no analytics.</li>
+            <li>Status data is community-maintained and can lag real releases — the panel shows its sources.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="adding">
+      <div class="section-head">
+        <h2>Adding a script</h2>
+        <p>This repo is the home for all of them, so they share one install page and one update path.</p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <caption class="sr-only">How scripts are laid out in this repo</caption>
+          <thead>
+            <tr><th scope="col">File</th><th scope="col">What it is</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>steam-crack-status.user.js</code></td><td>Steam Crack Status — the first script, at the top level so its raw URL installs directly.</td></tr>
+            <tr><td><code>README.md</code> · <code>CHANGELOG.md</code></td><td>What each script does, and what changed in each version.</td></tr>
+            <tr><td><code>docs/</code></td><td>This page. Add a card here when a script lands.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="note">
+        Convention for the next one: one <code>.user.js</code> file per script at the top
+        level, a one-line description in its header, and an install button — never a
+        zip of ten near-identical files.
+      </p>
+    </section>
+
+    <section id="ai">
+      <div class="section-head">
+        <h2>AI assistance disclosure</h2>
+        <p>You deserve to know how the software you run was made.</p>
+      </div>
+
+      <div class="notice">
+        <svg class="icon ico" aria-hidden="true"><use href="#i-sparkle"/></svg>
+        <div>
+          <strong>Parts of this project were written with the help of an AI coding assistant.</strong>
+          <p>
+            Design decisions, code and docs have been produced or reviewed with AI
+            assistance, under human direction and review. The project is <em>not</em> an
+            official product of any AI company and is not endorsed by or affiliated
+            with any model provider.
+          </p>
+          <p>
+            AI-assisted code can contain mistakes a human would not have made. Testing
+            and a deliberately small surface reduce that risk but cannot eliminate it.
+            If AI-assisted code is a problem for your use case, please don't run it.
+          </p>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<footer>
+  <div class="wrap foot-inner">
+    <span>Userscripts for Chrome, Edge and Brave · MIT licensed</span>
+    <nav aria-label="Footer">
+      <a href="https://github.com/LvSpook/LvS-Userscripts">GitHub</a>
+      <a href="https://github.com/LvSpook/LvS-Userscripts/issues">Issues</a>
+      <a href="https://github.com/LvSpook">More tools</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var btn = document.getElementById("theme-toggle");
+    var prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)");
+
+    function current() {
+      return root.getAttribute("data-theme") || (prefersLight && prefersLight.matches ? "light" : "dark");
+    }
+
+    btn.addEventListener("click", function () {
+      var next = current() === "light" ? "dark" : "light";
+      root.setAttribute("data-theme", next);
+      try { localStorage.setItem("lvs-userscripts-theme", next); } catch (e) {}
+    });
+  })();
+</script>
+</body>
+</html>

@@ -5,6 +5,10 @@ Browser userscripts for Chrome, Edge and Brave, installed with
 the home for scripts that live in the browser and do one job well, each in
 its own file at the top level so it can be installed straight from the repo.
 
+**Install page:** <https://lvspook.github.io/LvS-Userscripts/> — every script
+here links to its raw file from that page, and new scripts get a card there
+when they land.
+
 ## Steam Crack Status
 
 `steam-crack-status.user.js` puts a Steam-styled status button beside the
