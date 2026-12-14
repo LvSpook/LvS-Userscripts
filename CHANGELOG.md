@@ -5,6 +5,12 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.4.11
+
+Inset the amber tag and "Community hub" link from the right edge of
+search-result rows, matching Steam's own price padding — previously
+they sat flush against the edge.
+
 ### What's New in v1.4.10
 
 Removed the "Delisted" heading from the header dropdown: our rows now
