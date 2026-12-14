@@ -59,6 +59,42 @@ and a link to the game's CS.RIN.RU topic.
 - Windows only is not a limit here — the script runs wherever Tampermonkey
   does.
 
+## SteamDB Search Bar
+
+`steamdb-search-bar.user.js` puts a second search bar beside Steam's own
+on the Steam store. Type a term, press Enter, and SteamDB's search
+results open in a new tab — from there you use SteamDB's own Store
+button to reach the game on Steam, which is how the delisted ones get
+found. An optional "delisted only" toggle narrows the SteamDB search to
+games before it opens.
+
+### Install
+
+1. Install Tampermonkey or Violentmonkey (same manager as Steam Crack Status).
+2. Open the
+   [raw file](https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steamdb-search-bar.user.js)
+   and accept the install.
+
+### How it works
+
+- **It's a real form submit, not a scrape.** The bar is a plain HTML
+  form whose action is `https://steamdb.info/search/`; Enter navigates
+  your browser there in a new tab exactly like typing the URL yourself.
+  The script fetches nothing from SteamDB, parses nothing, and sends no
+  automated requests — SteamDB's FAQ forbids scraping/crawling, so this
+  design makes it impossible rather than just promising not to.
+- **The toggle narrows, it can't filter truly.** SteamDB's search page
+  offers App Type and Category filters but no "delisted only" option
+  (the `category=777` URL in old forum posts is Valve's 2018
+  "low confidence" fake-games mark, not delisted games). Checking the
+  toggle pins the search to games (`a=app&type=1`); removed games are
+  then spotted by SteamDB's own marking in the results. The choice is
+  remembered between visits.
+- **It mounts where Steam's bars are.** On search pages it sits right
+  after Steam's own search input; on other store pages it appends into
+  the global header. Steam's header is React-rendered and arrives late,
+  so mounting retries briefly before giving up on that page.
+
 ## Adding a script (contributing conventions)
 
 One script per file, one job per script:

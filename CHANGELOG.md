@@ -3,6 +3,36 @@
 All notable changes to the scripts in this repo are recorded here. Each
 script follows [Semantic Versioning](https://semver.org/).
 
+## SteamDB Search Bar
+
+### What's New in v1.1.0
+
+Optional "delisted only" toggle beside the search bar.
+
+- **Checkbox pins SteamDB's App Search to games only** (`a=app&type=1`),
+  remembered between visits. SteamDB's search page has no
+  removed/delisted filter of its own — its App Type/Category lists
+  were checked on 2026-12-14, and the `category=777` URL in old forum
+  posts is Valve's 2018 "low confidence" fake-games mark, not
+  delisted games, so the script does not use it. The toggle narrows
+  the noise; removed games are still identified by SteamDB's own
+  marking in its results.
+
+### What's New in v1.0.0
+
+First release: a second search bar beside Steam's own on the Steam
+store, searching SteamDB for you.
+
+- **Real form submit, no fetching.** Enter sends a normal GET to
+  `https://steamdb.info/search/` in a new tab, exactly as if you'd
+  typed the URL yourself. The script never fetches, parses or
+  renders anything from SteamDB — so nothing to scrape with, by
+  design, per SteamDB's FAQ.
+- **Slots in beside the native bars.** On search pages it mounts right
+  after Steam's `.searchbar_left`; elsewhere it appends into the
+  global header row. Steam's React header renders late, so mounting
+  retries briefly before giving up on that page.
+
 ## Steam Crack Status
 
 ### What's New in v2.1.6
