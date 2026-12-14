@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.0.5
+// @version      1.0.6
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page.
 // @author       Luke V
 // @license      MIT
@@ -47,10 +47,10 @@
   // from delisted.csv.gz. Only stale games-history rows are kept, so
   // the merged index stays roughly the size of the delisted list.
   const GAMES_URL = 'https://github.com/KevinBatdorf/steam-api/releases/download/data/games.csv.gz';
-  const INDEX_CACHE_KEY = 'sds_delisted_index_v5'; // v5: merged delisted + stale games history
+  const INDEX_CACHE_KEY = 'sds_delisted_index_v6'; // v6: merged index + source flag ('d' delisted / 'g' games-history only)
   const INDEX_TTL_MS = 24 * 60 * 60 * 1000;
   const MAX_RESULTS = 10; // delisted rows appended per search
-  const CANDIDATE_CAP = 12; // title-matched candidates checked per search
+  const CANDIDATE_CAP = 24; // title-matched candidates checked per search (batched; stops early once MAX_RESULTS valid games are found)
   // DLC/soundtrack/video are skipped by name suffix before any fetch,
   // and by appdetails type afterwards (see run()).
   const KEEP_TYPES = new Set(['game', 'software']); // skip DLC/soundtracks/videos
@@ -283,7 +283,7 @@
 
   function mergeIndexes(delisted, games) {
     const byId = new Map();
-    for (const e of delisted) byId.set(e.appid, e);
+    for (const e of delisted) byId.set(e.appid, { ...e, src: 'd' });
     // Newest last_listed across games history = the current seed stamp.
     let maxMs = 0;
     for (const e of games) {
@@ -296,7 +296,7 @@
       if (byId.has(e.appid)) continue;
       const t = Date.parse(String(e.lastListed).replace(' ', 'T'));
       if (Number.isNaN(t)) continue;
-      if (t < cutoff) byId.set(e.appid, e);
+      if (t < cutoff) byId.set(e.appid, { ...e, src: 'g' });
     }
     return [...byId.values()];
   }
@@ -306,12 +306,12 @@
   // balloons to several MB, so persist arrays instead and rebuild
   // objects on read.
   function packEntries(entries) {
-    return entries.map((e) => [e.appid, e.name, e.lastListed]);
+    return entries.map((e) => [e.appid, e.name, e.lastListed, e.src || 'd']);
   }
   function unpackEntries(packed) {
     if (!Array.isArray(packed)) return [];
     return packed.map((r) => (Array.isArray(r)
-      ? { appid: r[0], name: r[1], lastListed: r[2] }
+      ? { appid: r[0], name: r[1], lastListed: r[2], src: r[3] || 'd' }
       : r));
   }
 
@@ -572,45 +572,70 @@
     // spent appdetail-checking DLC. An optional "Edition"/upgrade tag
     // after a suffix ("F1 23: Champions Upgrade") still counts as DLC.
     const seen = new Set();
-    const isDlcName = (name) => /\b(dlc|soundtrack|original soundtrack|demo)\b|\bcontent bundle\b|\bupgrade\b/i.test(String(name || ''));
+    // v1.0.6: the merged games-history adds key/trial/subscription/
+    // pack apps (e.g. "F1® 25 Iconic Content Pack", "EA Play Trial
+    // Key") whose titles read like DLC. Filter them by name before
+    // any fetch, as with DLC.
+    const isDlcName = (name) => /\b(dlc|soundtrack|original soundtrack|demo)\b|\b(content|iconic|starter|bumper|celebration|season|team|champions|car|vehicle|cosmetic|weapon|map|expansion|add[- ]?on)\s+(pack|bundle|pass)\b|\bcontent bundle\b|\bupgrade\b|\b(trial key|ea play)\b|\bsubscription\b|\bkey\b(?=\s*$|\s*[-–—])/i.test(String(name || ''));
+    // Provenance for the no-data fallback below: only a game from the
+    // actual delisted list (src 'd') may use it (F1® 2019). A
+    // games-history-only row (src 'g') must return real appdetails
+    // data of type game/software — otherwise trials/packs that
+    // Steam no longer answers for would render as fake "games" and
+    // crowd out the real titles (the v1.0.5 bug).
+    const fromDelistedList = (e) => (e.src || 'd') !== 'g';
     const candidates = entries
       .filter((e) => {
         if (!e.appid || visible.has(e.appid) || seen.has(e.appid)) return false;
         seen.add(e.appid);
         return !isDlcName(e.name) && titleMatches(query, e.name);
       })
+      // Short titles first (base games like "F1® 22" beat longer
+      // pack/DLC names sharing the same rank bucket), then the
+      // delisted-list source, then newest.
       .sort((x, y) => rankMatch(x, query) - rankMatch(y, query)
+        || (String(x.name).length - String(y.name).length)
+        || (((y.src || 'd') === 'd' ? 1 : 0) - ((x.src || 'd') === 'd' ? 1 : 0))
         || String(y.lastListed).localeCompare(String(x.lastListed))
         || x.name.localeCompare(y.name))
       .slice(0, Math.max(MAX_RESULTS, CANDIDATE_CAP));
 
     if (!candidates.length) return;
 
-    let details;
-    try {
-      details = await fetchAppDetails(candidates.map((c) => c.appid));
-      if (stale()) return;
-    } catch (err) {
-      console.warn('[Steam Delisted Search] appdetails failed', err);
-      return;
-    }
-
-    // Keep full appdetails games/software. For candidates Steam no
-    // longer answers for at all (success:false — e.g. F1 2019), fall
-    // back to the dataset entry itself so the game still appears:
-    // name and delisted date come from the dataset, and the row
-    // builds capsule art from the CDN pattern with no platforms or
-    // release date. A wrong row is still clickable and honest; a
-    // silently missing game is not.
+    // Check candidates in small staggered batches of 4 and stop as
+    // soon as MAX_RESULTS valid games are found — instead of waiting
+    // for all 12 (v1.0.5 fetched every candidate before inserting
+    // anything, so a page full of dead pack entries meant a long
+    // wait and then junk). Real base games rank first now, so the
+    // first batch usually settles the search.
     const kept = [];
-    for (const entry of candidates) {
-      const data = details[String(entry.appid)];
-      if (data && KEEP_TYPES.has(String(data.type || '').toLowerCase())) {
-        kept.push({ entry, data });
-      } else if (!data) {
-        kept.push({ entry, data: { name: entry.name, type: 'game', platforms: {}, capsule_image: '' } });
+    const BATCH = 4;
+    for (let i = 0; i < candidates.length && kept.length < MAX_RESULTS; i += BATCH) {
+      if (stale()) return;
+      const batch = candidates.slice(i, i + BATCH);
+      let details;
+      try {
+        details = await fetchAppDetails(batch.map((c) => c.appid));
+        if (stale()) return;
+      } catch (err) {
+        console.warn('[Steam Delisted Search] appdetails failed', err);
+        return;
       }
-      if (kept.length >= MAX_RESULTS) break;
+      // Keep full appdetails games/software. The dataset fallback
+      // (render from the index entry when Steam answers nothing,
+      // e.g. F1® 2019) applies ONLY to proven delisted-list entries
+      // (src 'd'); a games-history-only entry (src 'g') must return
+      // real game/software data, or it would render trials/packs as
+      // fake games (the v1.0.5 bug in the screenshot).
+      for (const entry of batch) {
+        const data = details[String(entry.appid)];
+        if (data && KEEP_TYPES.has(String(data.type || '').toLowerCase())) {
+          kept.push({ entry, data });
+        } else if (!data && fromDelistedList(entry)) {
+          kept.push({ entry, data: { name: entry.name, type: 'game', platforms: {}, capsule_image: '' } });
+        }
+        if (kept.length >= MAX_RESULTS) break;
+      }
     }
 
     if (!kept.length || stale()) return;

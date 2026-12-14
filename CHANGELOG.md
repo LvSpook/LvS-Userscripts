@@ -5,6 +5,27 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.0.6
+
+Fixes v1.0.5's regression: stale-history DLC/key entries no longer
+crowd out the games, and searches settle faster.
+
+- **Non-game filter widened.** The merged `games.csv.gz` history
+  includes EA Play trial keys, subscriptions, and content packs
+  ("F1® 25 Iconic Content Pack", "F1® TV Pro Subscription") whose
+  titles read like DLC. These are now dropped by name before any
+  fetch, alongside the existing DLC/soundtrack/demo rules.
+- **Fallback restricted to the proven delisted list.** Entries that
+  only come from games-history must return real Steam `game`/
+  `software` data to be shown; the render-from-the-index fallback
+  (for games Steam no longer answers for, e.g. F1® 2019) now applies
+  only to entries in the actual delisted list.
+- **Base games rank first.** Within a rank bucket, shorter titles
+  win, so "F1® 22" is checked before "F1® 25 Iconic Content Pack".
+- **Faster.** Candidates are checked in batches of 4 and the search
+  stops as soon as 10 valid games are found, instead of fetching
+  every candidate before inserting anything.
+
 ### What's New in v1.0.5
 
 Closes the dataset gaps — games missing from the published delisted
