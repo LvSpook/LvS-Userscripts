@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.4.7
+// @version      1.4.8
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone. Also appears in the header search dropdown while typing, but only when a delisted match fits the query better than anything Steam suggests.
 // @author       LvSpook
 // @license      MIT
@@ -679,39 +679,47 @@
     // the DOM even though the React dropdown is what's shown — rows
     // appended to the legacy box were simply invisible. Only use it
     // when actually visible; otherwise anchor on the visible
-    // "Advanced Search" footer button (the new panel's bottom) and
-    // take the smallest ancestor that also holds "Search results".
+    // "Search results" heading in the React panel.
+    // v1.4.8: the panel must NEVER contain the search input. The
+    // first ancestor of the heading / Advanced Search button that
+    // contains both the panel and the input is the shared header —
+    // inserting there sprays a copy of our rows beside the search
+    // box (the stray strip in the v1.4.7 screenshot). Walking up
+    // from the heading, stop before any input-containing ancestor.
     const legacy = $('#search_suggestion_contents');
     if (legacy && isVisibleEl(legacy)) return legacy;
+    const containsInput = (el) => Boolean(input && el && el.contains(input));
+    const panelish = (el) => {
+      if (!el || containsInput(el) || !isVisibleEl(el)) return false;
+      const t = el.textContent || '';
+      if (!/search results/i.test(t)) return false;
+      return steamLinksIn(el).length > 0
+        || /no items match/i.test(t) || /advanced search/i.test(t);
+    };
+    const heads = [...document.querySelectorAll('div, span, h2, h3')]
+      .filter((el) => (el.textContent || '').trim() === 'Search results' && isVisibleEl(el));
+    for (const h of heads) {
+      let node = h;
+      for (let i = 0; i < 10 && node && !containsInput(node); i++) {
+        if (panelish(node)) return node;
+        node = node.parentElement;
+      }
+    }
     const adv = [...document.querySelectorAll('a, button, div, span')]
       .filter((el) => (el.textContent || '').trim() === 'Advanced Search' && isVisibleEl(el));
     for (const el of adv) {
       let node = el;
-      for (let i = 0; i < 10 && node; i++) {
-        if (/search results/i.test(node.textContent || '') && isVisibleEl(node)) return node;
+      for (let i = 0; i < 10 && node && !containsInput(node); i++) {
+        if (panelish(node)) return node;
         node = node.parentElement;
       }
     }
     if (!input) return null;
-    // Walk up from the input: the FIRST ancestor that looks like the
-    // panel is the panel. (v1.4.2 kept walking and kept overwriting,
-    // ending on the largest page-level ancestor — rows landed at the
-    // bottom of the page, invisible in the dropdown.)
     let node = input;
     for (let i = 0; i < 10 && node; i++) {
       node = node.parentElement;
-      if (!node) break;
-      if (looksLikeSuggestionPanel(node)) return node;
-    }
-    // Fall back: a "Search results" heading anywhere near the header.
-    const heads = [...document.querySelectorAll('div, span, h2, h3')]
-      .filter((el) => (el.textContent || '').trim() === 'Search results');
-    for (const h of heads) {
-      let node2 = h;
-      for (let i = 0; i < 8 && node2; i++) {
-        node2 = node2.parentElement;
-        if (node2 && looksLikeSuggestionPanel(node2)) return node2;
-      }
+      if (!node || containsInput(node)) break;
+      if (panelish(node)) return node;
     }
     return null;
   }
@@ -874,6 +882,11 @@
     let contents = findDropdownPanel(input);
     if (!input || !contents) return;
     const query = (input.value || '').trim();
+    // v1.4.8: clear document-wide first — a previous pass that picked
+    // the wrong container leaves rows outside this panel, and those
+    // orphans were never cleaned (stray strip at the search box).
+    document.querySelectorAll('.' + DROPDOWN_CLASS + ', .' + DROPDOWN_ROW_CLASS)
+      .forEach((el) => el.remove());
     clearDropdown(contents);
     if (!query) return;
 
@@ -952,29 +965,45 @@
     // template (the first Steam link) before inserting anything.
     const templateRow = inLegacy ? null : steamLinksIn(contents)[0] || null;
     let inserted = false;
-    if (!inLegacy) {
-      const firstLink = templateRow;
-      let anchor = firstLink;
-      if (!anchor) {
-        anchor = [...contents.querySelectorAll('div, span, h2, h3')]
-          .find((el) => (el.textContent || '').trim() === 'Search results');
+    if (!inLegacy && templateRow) {
+      // v1.4.8: Steam's row is <wrapper><a>…</a></wrapper> — the wrapper
+      // is the full-width bar. Cloning only the <a> (v1.4.5-1.4.7) lost
+      // that width, leaving narrow boxes. Find the results list (the
+      // smallest ancestor holding several of Steam's links), take the
+      // child of it that wraps our template row, and insert before it:
+      // a cloned wrapper with a cloned-and-swapped <a> inside.
+      let list = templateRow.parentElement;
+      while (list && list !== contents && steamLinksIn(list).length < 2) {
+        list = list.parentElement;
       }
-      // Steam wraps each row: <row wrapper><a>…</a></row wrapper> or
-      // <a><div>…</div></a>. Walk up to the child of `contents` (or of
-      // the heading's parent) that holds the anchor, so we land as a
-      // sibling ahead of Steam's first results block.
-      let node = anchor;
-      while (node && node.parentElement && node.parentElement !== contents) {
-        node = node.parentElement;
+      if (!list || (input && list.contains(input))) list = null;
+      let wrapper = templateRow;
+      if (list) {
+        let n = templateRow;
+        while (n.parentElement && n.parentElement !== list) n = n.parentElement;
+        wrapper = n;
       }
-      const parent = (node && node.parentElement) || contents;
-      if (node && parent === contents) {
-        parent.insertBefore(heading, node);
+      const buildWrapped = (entry) => {
+        const rowA = buildDropdownRow(entry, true, templateRow);
+        if (!wrapper || wrapper === templateRow) return rowA;
+        const w = wrapper.cloneNode(true);
+        const oldA = w.querySelector('a');
+        if (oldA) oldA.replaceWith(rowA); else w.appendChild(rowA);
+        return w;
+      };
+      if (wrapper && wrapper.parentElement && !(input && wrapper.parentElement.contains(input))) {
+        wrapper.parentElement.insertBefore(heading, wrapper);
         for (const entry of candidates) {
-          parent.insertBefore(buildDropdownRow(entry, true, templateRow), node);
+          wrapper.parentElement.insertBefore(buildWrapped(entry), wrapper);
         }
         inserted = true;
-      } else if (contents.firstChild) {
+      }
+    }
+    if (!inserted && !inLegacy) {
+      // No Steam links to clone (the "No items match" panel): heading +
+      // plain rows at the top of the panel. Still never into a
+      // container that holds the input.
+      if (!(input && contents.contains(input))) {
         contents.insertBefore(heading, contents.firstChild);
         for (const entry of candidates) {
           contents.insertBefore(buildDropdownRow(entry, true, templateRow), heading.nextSibling);
