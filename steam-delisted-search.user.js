@@ -1,14 +1,15 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.3.4
-// @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone.
+// @version      1.4.0
+// @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone. Also appears in the header search dropdown while typing, but only when a delisted match fits the query better than anything Steam suggests.
 // @author       LvSpook
 // @license      MIT
 // @downloadURL  https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-delisted-search.user.js
 // @updateURL    https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-delisted-search.user.js
 // @match        https://store.steampowered.com/search*
 // @match        https://store.steampowered.com/search/*
+// @match        https://store.steampowered.com/*
 // @connect      raw.githubusercontent.com
 // @connect      steam-tracker.com
 // @grant        GM_addStyle
@@ -395,6 +396,23 @@
     .sds-delisted-row .search_price_discount_combined {
       width: auto; text-align: right;
     }
+    /* Phase 2: header-search dropdown section. Steam's suggestion rows
+       are a.match (flex row: img + name + price); ours mirror that shape
+       with the existing amber "Delisted" note in the price slot. */
+    .sds-dropdown-heading {
+      padding: 6px 10px 4px; font-size: 11px; letter-spacing: .08em;
+      text-transform: uppercase; color: #8f98a3;
+      border-top: 1px solid rgba(0,0,0,.35);
+    }
+    .sds-dropdown-row, .sds-dropdown-row:hover {
+      display: flex; flex-direction: row; align-items: center; gap: 8px;
+      padding: 4px 10px; text-decoration: none; color: #c7d5e0;
+      font-family: "Motiva Sans", Sans-serif; font-size: 13px;
+    }
+    .sds-dropdown-row:hover { background: rgba(0,0,0,.4); }
+    .sds-dropdown-row .sds-dd-img { flex: 0 0 auto; width: 120px; height: 45px; object-fit: cover; display: block; }
+    .sds-dropdown-row .sds-dd-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sds-dropdown-row .sds-dd-note { flex: 0 0 auto; font-size: 12px; color: #e8a33d; white-space: nowrap; }
   `;
 
   function clearSection(container) {
@@ -563,6 +581,158 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* Header search dropdown (phase 2)                                    */
+  /* ------------------------------------------------------------------ */
+
+  // Runs on every store page (the header search box is global). The
+  // Delisted section appears ONLY when our best local match beats
+  // Steam's best suggestion under the same ranking used on the results
+  // page (rank, then shorter name). Steam's dropdown rows are
+  // a.match[data-ds-appid] with a .match_name title inside
+  // #search_suggestion_contents; suggestions re-render per keystroke,
+  // so a MutationObserver re-runs us — debounced, own mutations ignored.
+  const DROPDOWN_CLASS = 'sds-dropdown-section';
+  const DROPDOWN_ROW_CLASS = 'sds-dropdown-row';
+  const MAX_DROPDOWN_ROWS = 5;
+  let ddTimer = null;
+  let ddToken = 0;
+
+  function rankOfName(qNorm, name) {
+    const n = normalizeTitle(name);
+    if (!n || !qNorm) return 99;
+    if (n === qNorm) return 0;
+    if (n.startsWith(qNorm)) return 1;
+    if (n.includes(qNorm)) return 2;
+    return 3;
+  }
+
+  function clearDropdown($root) {
+    $root.querySelectorAll('.' + DROPDOWN_CLASS + ', .' + DROPDOWN_ROW_CLASS)
+      .forEach((el) => el.remove());
+  }
+
+  function buildDropdownRow(entry) {
+    const appid = entry.appid;
+    const a = document.createElement('a');
+    a.className = DROPDOWN_ROW_CLASS + ' match ds_collapse_flag';
+    a.setAttribute('data-ds-appid', appid);
+    a.dataset.sdsDelisted = '1';
+    const noPage = entry.category === 'Delisted' || entry.category === 'Delisted software';
+    a.href = noPage
+      ? `https://steamcommunity.com/app/${appid}/`
+      : `https://store.steampowered.com/app/${appid}/${storeSlug(entry.name)}/`;
+    const img = document.createElement('img');
+    img.className = 'sds-dd-img';
+    img.src = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appid}/capsule_231x87.jpg`;
+    img.alt = '';
+    a.appendChild(img);
+    const name = document.createElement('span');
+    name.className = 'match_name sds-dd-name';
+    name.textContent = entry.name;
+    a.appendChild(name);
+    const note = document.createElement('span');
+    note.className = 'sds-delisted-note sds-dd-note';
+    note.textContent = entry.category === 'Purchase disabled' ? 'Purchase disabled' : 'Delisted';
+    a.appendChild(note);
+    return a;
+  }
+
+  async function runDropdown() {
+    const myToken = ++ddToken;
+    const stale = () => myToken !== ddToken;
+    const input = $('#store_nav_search_term');
+    const contents = $('#search_suggestion_contents');
+    if (!input || !contents) return;
+    const query = (input.value || '').trim();
+    clearDropdown(contents);
+    if (!query) return;
+
+    const popup = contents.closest('#searchterm_options');
+    if (popup && getComputedStyle(popup).display === 'none') return;
+
+    let entries;
+    try {
+      entries = await loadIndex();
+      if (stale()) return;
+    } catch (e) { return; } // dropdown is a nicety; never block Steam
+    if (stale()) return;
+
+    // Steam's own suggestions (exclude our rows from earlier passes).
+    const steamRows = [...contents.querySelectorAll('a[data-ds-appid]')]
+      .filter((el) => !el.classList.contains(DROPDOWN_ROW_CLASS));
+    const steamAppids = new Set(steamRows.map((el) => el.getAttribute('data-ds-appid')).filter(Boolean));
+
+    const qNorm = normalizeTitle(query);
+    const qTokens = qNorm.split(' ').filter(Boolean);
+    if (!qTokens.length) return;
+    const isDlcName = (name) => /\b(dlc|soundtrack|original soundtrack|demo)\b|\b(content|iconic|starter|bumper|celebration|season|team|champions|car|vehicle|cosmetic|weapon|map|expansion|add[- ]?on)\s+(pack|bundle|pass)\b|\bcontent bundle\b|\bupgrade\b|\b(trial key|ea play)\b|\bsubscription\b|\bkey\b(?=\s*$|\s*[-–—])/i.test(String(name || ''));
+
+    const seen = new Set();
+    const scored = [];
+    for (const e of entries) {
+      if (!e.appid || steamAppids.has(e.appid) || seen.has(e.appid)) continue;
+      seen.add(e.appid);
+      if (!titleMatchesPrepared(qNorm, qTokens, e)) continue;
+      if (isDlcName(e.name)) continue;
+      scored.push({ e, rank: rankPrepared(qNorm, e) });
+    }
+    scored.sort((x, y) => x.rank - y.rank
+      || (String(x.e.name).length - String(y.e.name).length)
+      || x.e.name.localeCompare(y.e.name));
+    const candidates = scored.slice(0, MAX_DROPDOWN_ROWS).map((s) => s.e);
+    if (!candidates.length) return;
+
+    // The gate (approved rule m02539): our best must strictly beat
+    // Steam's best suggestion under identical ranking — lower rank
+    // wins; on equal rank the shorter name wins. No Steam rows at
+    // all means ours wins by default. Tie or Steam better → nothing.
+    const ourBest = scored[0];
+    let steamBestRank = 99;
+    let steamBestLen = Infinity;
+    for (const row of steamRows) {
+      const nm = row.querySelector('.match_name');
+      const text = nm ? nm.textContent : '';
+      const r = rankOfName(qNorm, text);
+      const len = String(text || '').length;
+      if (r < steamBestRank || (r === steamBestRank && len < steamBestLen)) {
+        steamBestRank = r;
+        steamBestLen = len;
+      }
+    }
+    const beats = steamBestRank === 99
+      || ourBest.rank < steamBestRank
+      || (ourBest.rank === steamBestRank && String(ourBest.e.name).length < steamBestLen);
+    if (!beats) return;
+    if (stale()) return;
+
+    const heading = document.createElement('div');
+    heading.className = DROPDOWN_CLASS + ' sds-dropdown-heading';
+    heading.textContent = 'Delisted';
+    contents.appendChild(heading);
+    for (const entry of candidates) contents.appendChild(buildDropdownRow(entry));
+  }
+
+  function scheduleDropdown() {
+    clearTimeout(ddTimer);
+    ddTimer = setTimeout(() => void runDropdown(), 30);
+  }
+
+  function initDropdown() {
+    const input = $('#store_nav_search_term');
+    const contents = $('#search_suggestion_contents');
+    if (!input || !contents) return;
+    input.addEventListener('input', scheduleDropdown);
+    const obs = new MutationObserver((muts) => {
+      // Ignore our own injection, re-run on Steam's re-renders.
+      const steamChanged = muts.some((m) =>
+        [...m.addedNodes, ...m.removedNodes].some((n) =>
+          n.nodeType !== 1 || (n.classList && !n.classList.contains(DROPDOWN_CLASS) && !n.classList.contains(DROPDOWN_ROW_CLASS))));
+      if (steamChanged) scheduleDropdown();
+    });
+    obs.observe(contents, { childList: true });
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Main                                                                */
   /* ------------------------------------------------------------------ */
 
@@ -584,6 +754,10 @@
     observe();
     void run(term);
   }
+
+  // Phase 2: header-search dropdown on any store page (the search box
+  // is in the global header). No term needed — typing drives it.
+  initDropdown();
 
   // SPA-style navigation (filter chips, pagination links) pushes new
   // URLs without a reload — re-run on popstate.

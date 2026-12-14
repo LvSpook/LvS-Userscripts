@@ -5,6 +5,14 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.4.0
+
+Delisted games now also appear in the header search dropdown while you
+type — but only when a delisted match fits your query better than
+anything Steam itself suggests. Steam's suggestions stay untouched
+otherwise. Everything comes from the same cached index, so there's no
+extra download and no lag while typing.
+
 ### What's New in v1.3.4
 
 A matching "On Steam" heading now sits between our delisted blocks
