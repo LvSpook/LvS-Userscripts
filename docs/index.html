@@ -163,7 +163,7 @@
             <h3>Steam Delisted Search</h3>
             <p>Delisted games, back in Steam's own search results.</p>
           </div>
-          <span class="ver">v1.4.7</span>
+          <span class="ver">v1.4.10</span>
         </div>
         <p>
           Search the Steam store as usual: matching delisted titles
@@ -176,7 +176,7 @@
           <li><strong>Community hub shortcut.</strong> A small link under the "Delisted" tag opens <code>steamcommunity.com/app/&lt;appid&gt;</code> in a new tab — for delisted games that kept their hub (and installable build) after the store page vanished.</li>
           <li><strong>One index fetch per page load.</strong> steam-tracker's removed-apps API, filtered to real games/software in the removed categories; banned, unreleased, test apps, and videos never reach the matcher. No cache, so data is never a day stale.</li>
           <li><strong>Renders straight from the index.</strong> No per-game lookups against Steam; rows just say "Delisted" (the API has no delist dates, release dates, or platforms).</li>
-          <li><strong>Header dropdown too (v1.4.0).</strong> While typing in the store search box, a "Delisted" section appears at the top of Steam's suggestions, styled like Steam's own rows — but only when a delisted match fits your query better than anything Steam suggests. All local, no extra download, no typing lag.</li>
+          <li><strong>Header dropdown too (v1.4.0).</strong> While typing in the store search box, matching delisted rows appear at the top of Steam's suggestions (no separate heading — just the amber per-row tag), styled exactly like Steam's own rows — but only when a delisted match fits your query better than anything Steam suggests. All local, no extra download, no typing lag.</li>
           <li><strong>Sits where Steam would have put it.</strong> Each delisted row slots in after the Steam result its title is closest to, sequels next to sequels.</li>
         </ul>
         <div class="cta-row script-actions">

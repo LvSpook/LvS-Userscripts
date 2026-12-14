@@ -5,6 +5,52 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.4.10
+
+Removed the "Delisted" heading from the header dropdown: our rows now
+sit straight under Steam's "Search results" heading, marked only by the
+amber per-row tag. (The search-results page headings are unchanged.)
+
+### What's New in v1.4.9
+
+Fixed the cloned dropdown rows sitting slightly off — inset capsule
+image and slightly thicker rows than Steam's. The clones were still
+picking up the legacy dropdown-row padding from the pre-clone era;
+panel rows are now excluded from that styling, so they inherit Steam's
+exact sizing.
+
+### What's New in v1.4.8
+
+Fixed a stray strip of our rows appearing beside the search box and
+the narrow boxes inside the panel: some passes picked a shared header
+container (one holding both the search box and the dropdown) and
+inserted there, and only cloned the inner link instead of Steam's
+full-width row wrapper. The panel is now never a container that holds
+the search input, the full row wrapper is cloned, and our rows are
+cleared document-wide before each pass so an orphaned copy can never
+survive.
+
+### What's New in v1.4.7
+
+Version-header fix only: the previous release shipped the new code
+with the old version number still in the header, so script managers
+saw no update to install. No behaviour change.
+
+### What's New in v1.4.6
+
+Fixed the v1.4.5 dropdown clone misfiring: the cloned row matched the
+wrong element for the title, left the old price behind, and a leftover
+CSS rule stretched clones across the panel. Parts are now identified
+by role (the title is the boldest text leaf, every other leaf is
+removed so no price fragment survives) and the layout overrides that
+stretched the rows are gone.
+
+### What's New in v1.4.5
+
+Dropdown rows are now clones of Steam's own suggestion rows with our
+data swapped in, so they inherit Steam's exact sizing, fonts and
+spacing instead of approximating them.
+
 ### What's New in v1.4.4
 
 Dropdown delisted rows now match Steam's own rows and lead the panel:
