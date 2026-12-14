@@ -1,0 +1,78 @@
+# Changelog
+
+All notable changes to the scripts in this repo are recorded here. Each
+script follows [Semantic Versioning](https://semver.org/).
+
+## Steam Crack Status
+
+### What's New in v2.0.0
+
+The GameStatus button is gone, and the CS.RIN.RU link opens the right topic.
+
+- **The "Open on GameStatus.info" button was removed from the panel,** along
+  with the footer note under it. The trackers still drive the status on the
+  button itself; the panel just no longer carries links nobody used.
+- **The CS.RIN.RU link now matches by title.** The first version took the
+  first `viewtopic.php` link anywhere on the search page, which landed on
+  unrelated pinned topics — for F1 25 it opened the EA DLC unlocker thread
+  instead of the game. It now only accepts a topic whose title contains the
+  full game name, and falls back to the sorted search page when nothing
+  matches exactly, rather than risking a wrong topic.
+- **The status cache was bumped** so a wrong topic cached by the old picker
+  is discarded instead of sticking around for a day.
+
+### What's New in v1.9.1
+
+A GameStatus link that actually loads.
+
+- **GameStatus page links dropped the `/game/` segment.** The API slug
+  (e.g. `f1r-25`) works, but appending `/game/` made their website answer
+  with its 404 page — the site's own slug lives at the root. Links now go
+  straight to `gamestatus.info/<slug>/`.
+
+### What's New in v1.9.0
+
+The panel's CS.RIN.RU link opens the topic, not a search page.
+
+- **The primary link resolves the game's real topic** (`viewtopic.php?f=N&t=N`)
+  live in your logged-in browser: it fetches the newest-first topic search
+  and extracts the first topic link, stripping session IDs and post anchors
+  to get the clean URL. Logged out, no match, or a network error falls back
+  to the plain search URL. (Title matching arrived in v2.0.0.)
+- **Cached entries from before the resolver existed re-resolve once** and
+  re-cache, so older installs pick up the topic link without a manual clear.
+
+### What's New in v1.8.0
+
+The panel opens upward when there is no room below, and reads in English.
+
+- **The panel flips up when the button sits near the bottom of the page**
+  and scrolls internally past the viewport height, instead of being cut
+  off.
+- **"Cracked by" is English only.** GameStatus returns the group in Russian
+  with an English field alongside; the panel prefers the English name,
+  strips surrounding explanation, and never shows Cyrillic — falling back
+  to a short generic label when both are missing.
+- **The panel keeps one useful link set:** the CS.RIN.RU search and the
+  GameStatus page. The long list of generic tracker links was removed.
+
+### What's New in v1.7.0
+
+The panel links work, and the button spaces like Steam's own row.
+
+- **The panel no longer lives inside the button.** It was appended to the
+  anchor itself, so link clicks hit the button's toggle handler and every
+  panel link looked dead. Button and panel now sit in a wrapper span, and
+  links open through the userscript manager so they always reach a tab.
+- **Spacing mirrors the native row.** The script measures the container's
+  flex gap or the native button's margins and puts the same space on both
+  sides of the new button, instead of leaving Steam's buttons unevenly
+  spaced around it.
+
+### What's New in v1.6.1
+
+A tracked game stops being invisible for a day.
+
+- **Missing results are no longer cached.** A stale "not tracked" entry was
+  holding a 24-hour cache, so F1 25 showed nothing long after GameStatus
+  added it. The cache key was bumped to bust the stale entries outright.

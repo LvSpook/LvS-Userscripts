@@ -1,0 +1,640 @@
+// ==UserScript==
+// @name         Steam Crack Status
+// @namespace    https://github.com/LvSpook
+// @version      2.0.0
+// @description  Adds a Steam-styled crack / protection status button to game pages. Click it for status details and the game's CS.RIN.RU topic.
+// @author       Luke V
+// @license      MIT
+// @match        https://store.steampowered.com/app/*
+// @match        https://steamcommunity.com/app/*
+// @connect      gamestatus.info
+// @connect      crackwatcher.com
+// @connect      crackrelease.com
+// @connect      cs.rin.ru
+// @connect      store.steampowered.com
+// @grant        GM_addStyle
+// @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_registerMenuCommand
+// @grant        GM_openInTab
+// @run-at       document-idle
+// @noframes
+// ==/UserScript==
+
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------ */
+  /* Config                                                              */
+  /* ------------------------------------------------------------------ */
+
+  const CACHE_KEY = 'scs_cache_v3'; // v3: busts wrong CS.RIN.RU topics cached by the first-link picker (e.g. EA DLC topic for F1 25)
+  const CACHE_MS = 24 * 60 * 60 * 1000; // re-check status once a day
+  const API_BASE = 'https://gamestatus.info/back/api/gameinfo/game';
+
+  // Panel link — the game's CS.RIN.RU topic itself
+  // (viewtopic.php?f=N&t=N), NOT a search page. Resolved live in the
+  // user's logged-in browser by fetching the forum search (newest topics
+  // first) and taking the first RESULT WHOSE TITLE MATCHES the game —
+  // see fetchRinTopic. Falls back to the search URL when resolution
+  // fails (logged out, no match, network error).
+  // (GameStatus/tracker links removed at owner's request; their live
+  // status checks still drive the button.)
+  function rinBaseTitle(title) {
+    const clean = String(title || '').replace(/\s+/g, ' ').trim();
+    return clean.split(':')[0].replace(/[®™©]/g, '').replace(/\s+/g, ' ').trim() || clean;
+  }
+  function rinSearchUrl(title) {
+    const q = encodeURIComponent(rinBaseTitle(title));
+    return 'https://cs.rin.ru/forum/search.php?keywords=' + q
+      + '&terms=all&author=&sc=1&sf=all&sk=t&sd=d&sr=topics&st=0&ch=300&t=0&submit=Search';
+  }
+  function extraLinks(appId, data, title) {
+    return [
+      { label: 'CS.RIN.RU — game topic', href: (data && data.rinUrl) || rinSearchUrl(title), primary: true },
+    ];
+  }
+
+  // Resolve the game's real CS.RIN.RU topic URL. Runs inside the user's
+  // browser (GM_xmlhttpRequest carries their forum login cookies), fetches
+  // the newest-first topics search, and picks the first result WHOSE
+  // TITLE contains the game name. Title matching is mandatory: phpBB3
+  // search pages also carry unrelated pinned/recent-topic viewtopic
+  // links in sidebars, and taking the first bare viewtopic link landed
+  // on generic topics (e.g. the EA DLC unlocker thread) instead of the
+  // game. No title match -> null -> panel falls back to the search URL.
+  // Best-effort throughout; any failure returns null.
+  function rinTitleNorm(s) {
+    return String(s || '').toLowerCase()
+      .replace(/&[a-z]+;|&#0*39;|&quot;/g, ' ')
+      .replace(/[®™©]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+  }
+  async function fetchRinTopic(title) {
+    try {
+      const html = await gmGet(rinSearchUrl(title));
+      if (!html || /please log in|you must be registered|login\.php/i.test(html.slice(0, 8000))) return null;
+      const want = rinTitleNorm(rinBaseTitle(title));
+      const wantTokens = want.split(' ').filter(Boolean);
+      if (!want) return null;
+      const anchors = [...html.matchAll(/<a[^>]+href="([^"]*viewtopic\.php[^"]*)"[^>]*>([\s\S]*?)<\/a>/gi)];
+      const cleanTopic = (raw) => {
+        const u = raw.replace(/&amp;/g, '&').replace(/&sid=[0-9a-z]+/i, '').split('#')[0];
+        const m = u.match(/viewtopic\.php\?f=\d+&t=\d+/i) || u.match(/viewtopic\.php\?t=\d+/i);
+        return m ? 'https://cs.rin.ru/forum/' + m[0] : null;
+      };
+      const stripTags = (s) => String(s || '').replace(/<[^>]*>/g, '');
+      let best = null, bestScore = -1;
+      for (const a of anchors) {
+        const topicTitle = rinTitleNorm(stripTags(a[2]));
+        if (!topicTitle) continue;
+        let score = 0;
+        if (topicTitle.includes(want)) score = 100;
+        else if (wantTokens.length && wantTokens.every((t) => topicTitle.includes(t))) score = 80;
+        else {
+          const hits = wantTokens.filter((t) => topicTitle.includes(t)).length;
+          if (hits > 0) score = Math.round((hits / wantTokens.length) * 60);
+        }
+        if (score > bestScore) { const u = cleanTopic(a[1]); if (u) { best = u; bestScore = score; } }
+      }
+      // Require an exact/contained title match: the real game topic
+      // title contains the full game name. Token-overlap matches are
+      // too loose (that's what grabbed unrelated EA topics whose titles
+      // mention similar words), so anything short of 100 falls back to
+      // the search URL instead of risking a wrong-topic link.
+      return bestScore >= 100 ? best : null;
+    } catch { return null; }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Helpers                                                             */
+  /* ------------------------------------------------------------------ */
+
+  const $ = (s, r = document) => r.querySelector(s);
+
+  function getAppId() {
+    const m = location.pathname.match(/\/app\/(\d+)/);
+    if (m) return m[1];
+    if (window.g_rgAppData && window.g_rgAppData.appid) return String(window.g_rgAppData.appid);
+    const el = $('[data-appid]');
+    return el ? el.getAttribute('data-appid') : null;
+  }
+
+  // "Baldur's Gate 3: Deluxe Edition" -> "baldurs-gate-3-deluxe-edition"
+  function slugify(title) {
+    return String(title || '')
+      .toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/['’`"]/g, '')
+      .replace(/&/g, 'and')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .replace(/-+/g, '-');
+  }
+
+  // GameStatus slugs usually match the base title, so try variants in order.
+  function slugCandidates(title) {
+    const clean = String(title || '').replace(/\s+/g, ' ').trim();
+    const out = [];
+    const push = (s) => { const v = slugify(s); if (v && !out.includes(v)) out.push(v); };
+    push(clean);
+    push(clean.split(':')[0]);                                   // drop subtitle
+    push(clean.replace(/\s*[-–—(].*$/, ''));                      // drop " - Edition" / "(Deluxe)"
+    push(clean.replace(/\b(deluxe|collectors|complete|goty|ultimate|enhanced|director'?s cut) edition\b/gi, '').trim());
+    push(clean.split(':')[0].replace(/\s*[-–—(].*$/, ''));
+    // Registered/trademark symbols in titles (F1® 25) strip differently
+    // per source: GameStatus/CrackWatcher slug "®" as "r" (f1r-25),
+    // CrackRelease drops it (f1-25). The base slugify drops the symbol,
+    // so add a variant where ®/™ become letters.
+    const reg = clean.replace(/[®™©]/g, (c) => (c === '®' ? 'r' : c === '™' ? 'tm' : 'c'));
+    if (reg !== clean) {
+      push(reg);
+      push(reg.split(':')[0]);
+      push(reg.replace(/\s*[-–—(].*$/, ''));
+    }
+    return out;
+  }
+
+  // CrackRelease (CrackWatch) game pages are WordPress posts at /{slug}/
+  // with a bold status banner in the body text: "CRACKED AFTER N DAYS" /
+  // "UNCRACKED N DAYS AND COUNTING" / hypervisor-bypass wording. Its data
+  // can lag the others (it still showed F1 25 as uncracked after the
+  // hypervisor bypass landed), so it is used ONLY as a last resort when
+  // GameStatus and CrackWatcher both missed the game entirely.
+  function crackReleaseUrl(title) {
+    const bases = slugCandidates(title);
+    // CrackRelease's own slug pattern drops ®/™ (f1-25), which is the
+    // first slugify() candidate — not the letter variant.
+    return bases.length ? `https://crackrelease.com/${bases[0]}/` : 'https://crackrelease.com/';
+  }
+
+  async function fetchCrackRelease(title) {
+    for (const slug of slugCandidates(title)) {
+      try {
+        const html = await gmGet(`https://crackrelease.com/${slug}/`);
+        if (!/<title[^>]*>[^<]*Crack Status/i.test(html)) continue; // WP 404 page
+        const text = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+        const banner = text.match(/CRACKED AFTER \d+ DAYS|UNCRACKED \d+ DAYS AND COUNTING/i)
+          || (/hypervisor/i.test(text) && text.match(/.{0,60}hypervisor.{0,60}/i));
+        if (!banner) return null;
+        const statusText = typeof banner === 'string' ? banner : banner[0];
+        // Only set has_hypervisor when hypervisor is THIS game's status,
+        // not the site nav/footer mentions. The banner/title area check
+        // above already scoped it; require bypass/hypervisor wording near
+        // the game status, not merely somewhere on the page.
+        const isBypass = /hypervisor/i.test(statusText) && !/CRACKED AFTER/i.test(statusText);
+        return { statusText, url: `https://crackrelease.com/${slug}/`, isBypass };
+      } catch { /* try next slug */ }
+    }
+    return null;
+  }
+
+  function gmGet(url) {
+    return new Promise((resolve, reject) => {
+      GM_xmlhttpRequest({
+        method: 'GET', url, timeout: 15000,
+        onload: (r) => (r.status >= 200 && r.status < 300 ? resolve(r.responseText) : reject(new Error('HTTP ' + r.status))),
+        onerror: reject, ontimeout: () => reject(new Error('timeout')),
+      });
+    });
+  }
+
+  function cacheGet(appId) {
+    try {
+      const all = JSON.parse(GM_getValue(CACHE_KEY, '{}') || '{}');
+      const hit = all[appId];
+      return hit && Date.now() - hit.ts < CACHE_MS ? hit.data : null;
+    } catch { return null; }
+  }
+  function cacheSet(appId, data) {
+    try {
+      const all = JSON.parse(GM_getValue(CACHE_KEY, '{}') || '{}');
+      all[appId] = { ts: Date.now(), data };
+      // keep cache small: drop oldest beyond 300 entries
+      const keys = Object.keys(all);
+      if (keys.length > 300) keys.slice(0, keys.length - 300).forEach((k) => delete all[k]);
+      GM_setValue(CACHE_KEY, JSON.stringify(all));
+    } catch { /* private mode etc. — non-fatal */ }
+  }
+
+  async function fetchGameTitle(appId) {
+    const fromPage = ($('#appHubAppName') || {}).textContent || document.title;
+    const urlTitle = decodeURIComponent(location.pathname.split('/')[3] || '').replace(/_/g, ' ');
+    try {
+      const json = JSON.parse(await gmGet(`https://store.steampowered.com/api/appdetails?appids=${appId}&filters=basic`));
+      const name = json && json[appId] && json[appId].success && json[appId].data && json[appId].data.name;
+      if (name) return name;
+    } catch { /* fall through */ }
+    return (fromPage || urlTitle || '').trim();
+  }
+
+  async function fetchStatus(appId, title) {
+    const cached = cacheGet(appId);
+    if (cached) {
+      // Older cached entries predate the live CS.RIN.RU topic resolution —
+      // resolve once and re-cache so the panel links to the topic, not search.
+      if (!cached.rinUrl) {
+        cached.rinUrl = await fetchRinTopic(title).catch(() => null);
+        if (cached.rinUrl) cacheSet(appId, cached);
+      }
+      return cached;
+    }
+    let data = null;
+    for (const slug of slugCandidates(title)) {
+      try {
+        const parsed = JSON.parse(await gmGet(`${API_BASE}/${slug}/`));
+        if (parsed && (parsed.slug || parsed.title)) { data = parsed; break; }
+      } catch { /* try next slug */ }
+    }
+    // CrackWatcher corroborates bypasses GameStatus may spell differently
+    // (e.g. "Bypassed … with DenuvOwO Hypervisor"). Best-effort: any
+    // failure just leaves the GameStatus result standing.
+    const cw = await fetchCrackWatcher(title).catch(() => null);
+    if (cw) {
+      if (!data || data.missing) data = { missing: false };
+      data.cwStatus = cw.statusText;
+      data.cwUrl = cw.url;
+      // A live bypass/crack report wins over a stale "uncracked" result.
+      if (/bypass/i.test(cw.statusText)) data.has_hypervisor = true;
+    }
+    // Last resort: CrackRelease. Only consulted when nothing else found
+    // the game (GameStatus + CrackWatcher both missed) — its data can
+    // lag (F1 25 still "uncracked" there), so it never overrides them.
+    if (!data || data.missing) {
+      const cr = await fetchCrackRelease(title).catch(() => null);
+      if (cr) {
+        data = { missing: false, crStatus: cr.statusText, crUrl: cr.url };
+        if (/CRACKED AFTER/i.test(cr.statusText)) data.readable_status = cr.statusText;
+        if (cr.isBypass) data.has_hypervisor = true;
+      }
+    }
+    // Resolve the real CS.RIN.RU topic (logged-in browser fetch; best-effort).
+    // data.rinUrl is what the panel's primary link opens; null/absent = the
+    // panel falls back to the search URL. Runs even when the game is
+    // "missing" on the trackers so the topic link still works.
+    if (!data || !data.rinUrl) {
+      const rin = await fetchRinTopic(title).catch(() => null);
+      if (rin) { if (!data) data = { missing: false }; data.rinUrl = rin; }
+    }
+    if (!data) data = { missing: true };
+    // Never cache a "missing" result: a game that gets tracked tomorrow
+    // would otherwise stay invisible for a full day (e.g. F1® 25 when
+    // GameStatus added it after the first check).
+    if (!data.missing) cacheSet(appId, data);
+    return data;
+  }
+
+  // CrackWatcher game pages are plain HTML (Next.js SSR): the status
+  // headline ("Bypassed after N days with X Hypervisor", "Cracked …",
+  // "Uncracked …") also appears in the <title>. Slug patterns verified
+  // live: f1r-25 (® as r) — same candidates as GameStatus.
+  async function fetchCrackWatcher(title) {
+    for (const slug of slugCandidates(title)) {
+      try {
+        const html = await gmGet(`https://crackwatcher.com/game/${slug}`);
+        const m = html.match(/<title[^>]*>([^<]*)/i);
+        const t = m ? m[1].replace(/\s*\|\s*CrackWatcher\s*$/i, '').trim() : '';
+        // Only accept a page whose headline is actually about this game:
+        // "Is F1® 25 cracked? Bypassed …" / "Is X cracked? Cracked …".
+        if (/cracked\?/i.test(t)) {
+          const statusText = t.replace(/^Is\s+.+?\s+cracked\?\s*/i, '').trim();
+          return { statusText, url: `https://crackwatcher.com/game/${slug}` };
+        }
+      } catch { /* try next slug */ }
+    }
+    return null;
+  }
+
+  /* Status classification -> { key, label, detail } */
+  function classify(data) {
+    if (!data || data.missing) return { key: 'unknown', label: 'Crack Status', sub: 'Not in database' };
+    const status = String(data.readable_status || '').toLowerCase();
+    const prot = String(data.protections || '').toUpperCase();
+    const crackDate = data.crack_date || '';
+    const release = data.release_date || '';
+
+    // Bypass sources describe F1® 25 differently: GameStatus keeps the
+    // "Cracked in N days" date and adds has_hypervisor=true (hacked_groups
+    // mentions the Hypervisor); CrackWatcher titles it "Bypassed … with
+    // DenuvOwO Hypervisor". All of these mean bypass, not a full crack —
+    // so check them before the plain "cracked" test below.
+    const groupText = String(data.hacked_groups || '') + ' ' + String(data.hacked_groups_en || '');
+    const isBypass = data.has_hypervisor === true
+      || /hypervisor|bypass/i.test(groupText)
+      || /bypass/i.test(status)
+      || (data.cwStatus && /bypass/i.test(data.cwStatus));
+    if (isBypass) {
+      const who = (groupText.match(/[\wÀ-ÖØ-öø-ÿ]+(?:\s[\wÀ-ÖØ-öø-ÿ]+)?\s+Hypervisor/i) || [])[0]
+        || (data.cwStatus && data.cwStatus.match(/with\s+(.+?)(?:\s+on\s+|\s*$)/i)?.[1])
+        || 'Hypervisor';
+      return { key: 'bypass', label: 'Hypervisor Bypass', sub: `${who.trim()} · ${data.readable_status || prot}` };
+    }
+    if (/drm[- ]?free|gog/.test(prot) && /crack|drm-free/.test(status)) return { key: 'cracked', label: 'DRM-Free', sub: data.readable_status || 'No DRM' };
+    if (crackDate || /\bcracked\b/.test(status)) return { key: 'cracked', label: 'Cracked', sub: data.readable_status || ('Cracked ' + crackDate) };
+    if (/bypass/.test(status)) return { key: 'bypass', label: 'Bypass Available', sub: data.readable_status };
+    if (data.cwStatus && /crack/i.test(data.cwStatus) && !/uncrack/i.test(data.cwStatus)) return { key: 'cracked', label: 'Cracked', sub: data.cwStatus };
+    // CrackRelease (last resort only — see fetchStatus): "CRACKED AFTER N DAYS"
+    if (data.crStatus && /CRACKED AFTER/i.test(data.crStatus)) return { key: 'cracked', label: 'Cracked', sub: data.crStatus };
+    if (data.crStatus && /UNCRACKED/i.test(data.crStatus)) return { key: 'protected-old', label: 'Not Cracked', sub: data.crStatus };
+    if (prot && prot !== 'NONE') {
+      const ageDays = release ? Math.floor((Date.now() - new Date(release)) / 864e5) : 0;
+      return {
+        key: ageDays > 30 ? 'protected-old' : 'protected-recent',
+        label: 'Not Cracked',
+        sub: prot + (release ? ` · ${ageDays}d since release` : ''),
+      };
+    }
+    return { key: 'unknown', label: 'Crack Status', sub: data.readable_status || 'Unknown' };
+  }
+
+  function fmtDate(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso + 'T00:00:00');
+    return isNaN(d) ? iso : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  }
+  function daysBetween(a, b) {
+    if (!a || !b) return null;
+    const n = Math.round((new Date(b) - new Date(a)) / 864e5);
+    return n >= 0 ? n : null;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Styles — matched to Steam's header / apphub buttons                 */
+  /* (same slate-blue buttons as "Community Hub" / "Restart Steam")      */
+  /* ------------------------------------------------------------------ */
+
+  GM_addStyle(`
+    /* Button appearance comes entirely from cloning Steam's own
+       Community Hub anchor (see mount()) — do not set display, height,
+       padding, font, or background on .scs-btn or its inner span, or it
+       stops matching the native buttons. Only spacing + dot are ours. */
+    /* Wrapper sits in Steam's button row; the panel mounts inside the
+       wrapper, NOT inside the <a> — nested anchors are invalid HTML and
+       the button's click handler would swallow panel-link clicks. */
+    .scs-wrap { position: relative; display: inline-flex; }
+    .scs-dot {
+      display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+      vertical-align: middle; margin-right: 7px; box-sizing: border-box;
+      background: #8f98a0; box-shadow: 0 0 0 1px rgba(0,0,0,.5);
+    }
+    .scs-btn[data-status="cracked"] .scs-dot { background: #beee11; box-shadow: 0 0 6px rgba(190,238,17,.8); }
+    .scs-btn[data-status="bypass"] .scs-dot  { background: #ffb321; }
+    .scs-btn[data-status="protected-old"] .scs-dot { background: #f87171; }
+    .scs-btn[data-status="protected-recent"] .scs-dot { background: #ffb321; }
+    .scs-btn[data-status="loading"] .scs-dot { background: transparent; border: 2px solid rgba(103,193,245,.3); border-top-color: #67c1f5; animation: scs-spin .7s linear infinite; }
+    @keyframes scs-spin { to { transform: rotate(360deg); } }
+
+    /* Panel is DROPDOWN by default; .scs-panel-up flips it above the
+       button when there isn't room below (tall panels on short pages /
+       the button near the bottom edge used to get clipped). Max-height +
+       scroll is the hard backstop so it can never run off-screen. */
+    .scs-panel {
+      position: absolute; top: calc(100% + 6px); right: 0; width: 330px; z-index: 1000;
+      max-height: calc(100vh - 24px); overflow-y: auto; overscroll-behavior: contain;
+      background: linear-gradient(180deg, #1b2838, #16202d); border: 1px solid #000; border-radius: 3px;
+      box-shadow: 0 8px 24px rgba(0,0,0,.7), inset 0 1px #ffffff14; color: #c7d5e0;
+      font: 12px/1.5 "Motiva Sans", Arial, sans-serif; text-align: left; cursor: default;
+    }
+    .scs-panel-up { top: auto; bottom: calc(100% + 6px); }
+    .scs-panel-head { padding: 10px 12px 8px; border-bottom: 1px solid rgba(255,255,255,.08); }
+    .scs-panel-title { color: #fff; font-size: 14px; font-weight: 700; line-height: 1.3; }
+    .scs-panel-sub { color: #8f98a0; font-size: 11px; margin-top: 2px; }
+    .scs-rows { padding: 8px 12px; }
+    .scs-row { display: grid; grid-template-columns: 96px 1fr; gap: 8px; margin-bottom: 4px; }
+    .scs-row:last-child { margin-bottom: 0; }
+    .scs-label { color: #8f98a0; font-size: 11px; }
+    .scs-value { color: #dcdedf; word-break: break-word; }
+    .scs-value-good { color: #beee11; } .scs-value-warn { color: #ffb321; } .scs-value-bad { color: #ff8a8a; }
+    .scs-links { padding: 8px 12px 12px; border-top: 1px solid #000; background: rgba(0,0,0,.25); display: flex; flex-direction: column; gap: 6px; }
+    .scs-link {
+      display: block; padding: 7px 10px; border-radius: 2px; text-decoration: none; text-align: center;
+      background: linear-gradient(to bottom, #3d4450 5%, #2c313a 95%); color: #fff;
+      font: 700 12px/1.4 "Motiva Sans", Arial, sans-serif; box-shadow: 0 0 0 1px rgba(0,0,0,.5);
+    }
+    .scs-link:hover { filter: brightness(1.15); color: #fff; }
+    .scs-link-primary { background: linear-gradient(to bottom, #66c0f4 5%, #417a9b 95%); text-shadow: 0 1px 1px rgba(0,0,0,.3); }
+    .scs-note { color: #8f98a0; font-size: 11px; padding: 0 12px 10px; }
+  .scs-note:empty { display: none; }
+  `);
+
+  /* ------------------------------------------------------------------ */
+  /* UI                                                                  */
+  /* ------------------------------------------------------------------ */
+
+  function findAnchor() {
+    // Primary: next to "Community Hub" / "Store Page" on game pages —
+    // the same button row shown in your screenshot.
+    const panel = $('.apphub_OtherSiteInfo');
+    if (panel) return { parent: panel, before: panel.firstElementChild };
+    // Fallback: game header content block
+    const header = $('.apphub_HomeHeaderContent');
+    if (header) return { parent: header, before: null };
+    return null;
+  }
+
+  function findCluster() {
+    // The native button(s) we sit beside: "Community Hub" on store pages,
+    // "Store Page" on community hubs. Used both as the insertion parent
+    // and as the template to clone, so sizing can never drift.
+    const panel = $('.apphub_OtherSiteInfo');
+    if (!panel) return null;
+    const nativeBtn = panel.querySelector('a.btnv6_blue_hoverfade, a[class*="btnv6_"], a');
+    return { panel, nativeBtn };
+  }
+
+  // Fallback template: build the same Steam button from scratch when the
+  // native anchor can't be found/cloned (different Steam layout variant).
+  function makeSteamButton() {
+    const btn = document.createElement('a');
+    btn.className = 'btnv6_blue_hoverfade btn_medium';
+    btn.innerHTML = '<span></span>';
+    return btn;
+  }
+
+  // GameStatus returns hacked_groups in Russian and hacked_groups_en in
+  // English — always prefer the English field, strip any surrounding
+  // explanation, and never show Cyrillic. Falls back to a short generic
+  // label if both are missing/Cyrillic-only.
+  function englishGroupText(data) {
+    const en = String(data.hacked_groups_en || '').trim();
+    if (en && !/[Ѐ-ӿ]/.test(en)) return en.split(/\s+(?:—|--|-|–)\s+/)[0].trim() || en;
+    const raw = String(data.hacked_groups || '').trim();
+    if (raw && !/[Ѐ-ӿ]/.test(raw)) return raw.split(/\s+(?:—|--|-|–)\s+/)[0].trim() || raw;
+    if (/bypass/i.test(String(data.readable_status || '')) || data.has_hypervisor === true) return 'DenuvOwO Hypervisor (bypass)';
+    return '—';
+  }
+
+  function buildPanel(appId, data, status, title) {
+    const days = daysBetween(data.release_date, data.crack_date);
+    const rows = data.missing ? [] : [
+      ['Status', data.readable_status || status.sub || '—'],
+      ['Protection', data.protections || '—'],
+      ['Cracked by', englishGroupText(data)],
+      ['Released', fmtDate(data.release_date)],
+      ['Cracked', data.crack_date ? fmtDate(data.crack_date) + (days != null ? ` (${days} day${days === 1 ? '' : 's'} after release)` : '') : 'Not yet'],
+      ['Steam App', appId],
+    ].filter(([, v]) => v && v !== '—');
+
+    const valueCls = status.key === 'cracked' ? 'scs-value-good'
+      : status.key === 'bypass' || status.key === 'protected-recent' ? 'scs-value-warn'
+      : status.key === 'protected-old' ? 'scs-value-bad' : '';
+
+    const wrap = document.createElement('div');
+    wrap.className = 'scs-panel';
+    wrap.innerHTML = `
+      <div class="scs-panel-head">
+        <div class="scs-panel-title"></div>
+        <div class="scs-panel-sub"></div>
+      </div>
+      <div class="scs-rows">${rows.map(([k, v]) =>
+        `<div class="scs-row"><span class="scs-label">${k}</span><span class="scs-value ${k === 'Status' ? valueCls : ''}"></span></div>`).join('')}
+      </div>
+      <div class="scs-links"></div>`;
+    wrap.querySelector('.scs-panel-title').textContent = data.title || document.title;
+    wrap.querySelector('.scs-panel-sub').textContent = data.missing ? 'No entry on GameStatus.info yet' : status.label;
+    wrap.querySelectorAll('.scs-value').forEach((el, i) => { el.textContent = rows[i][1]; });
+
+    const linksBox = wrap.querySelector('.scs-links');
+    for (const link of extraLinks(appId, data.missing ? null : data, title)) {
+      const a = document.createElement('a');
+      a.className = 'scs-link' + (link.primary ? ' scs-link-primary' : '');
+      a.href = link.href; a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = link.label;
+      // Open via GM_openInTab and never let the click reach the button
+      // handler (belt: stopPropagation on the event; braces: real tab).
+      a.addEventListener('click', (ev) => {
+        ev.preventDefault(); ev.stopPropagation();
+        GM_openInTab(link.href, { active: true, insert: true });
+      });
+      linksBox.appendChild(a);
+    }
+    return wrap;
+  }
+
+  function mount(appId) {
+    if ($('.scs-btn')) return $('.scs-btn');
+    const cluster = findCluster();
+    const anchor = cluster ? { parent: cluster.panel, before: cluster.nativeBtn } : findAnchor();
+    if (!anchor || !anchor.parent) return null; // header not rendered yet — retry loop handles it
+
+    // Clone Steam's actual Community Hub / Store Page anchor node when
+    // available (identical classes/span/computed styles); otherwise
+    // build the same btnv6_blue_hoverfade btn_medium button from scratch.
+    const btn = cluster && cluster.nativeBtn ? cluster.nativeBtn.cloneNode(true) : makeSteamButton();
+    btn.classList.add('scs-btn');
+
+    // Wrapper SPAN holds button + panel. Panel must NOT live inside the
+    // <a>: nested anchors are invalid HTML and link clicks get swallowed
+    // by the button's own toggle handler (that made every panel link dead).
+    // Wrapper also carries the measured gap so spacing mirrors Steam's row:
+    //  - flex row: copy the container's column-gap as margins both sides
+    //  - whitespace row: whitespace text nodes both sides (below)
+    const wrapEl = document.createElement('span');
+    wrapEl.className = 'scs-wrap';
+    wrapEl.appendChild(btn);
+
+    const panelParent = anchor.parent;
+    const csPanel = getComputedStyle(panelParent);
+    const flexGap = parseFloat(csPanel.columnGap) || parseFloat(csPanel.gap) || 0;
+    // Native buttons may also carry their own margins (rare) — mirror them.
+    let marginLeft = 0, marginRight = 0;
+    if (cluster && cluster.nativeBtn) {
+      const cs = getComputedStyle(cluster.nativeBtn);
+      marginLeft = parseFloat(cs.marginLeft) || 0;
+      marginRight = parseFloat(cs.marginRight) || 0;
+    }
+    if (flexGap) {
+      wrapEl.style.marginLeft = flexGap + 'px';
+      wrapEl.style.marginRight = flexGap + 'px';
+    } else {
+      if (marginLeft) wrapEl.style.marginLeft = marginLeft + 'px';
+      if (marginRight) wrapEl.style.marginRight = marginRight + 'px';
+    }
+
+    btn.dataset.status = 'loading';
+    btn.href = 'https://gamestatus.info/'; // replaced once data loads
+    btn.target = '_blank'; btn.rel = 'noopener';
+    btn.removeAttribute('data-panel');
+    // Keep Steam's outer <span> (btn_medium sizing lives on it) untouched
+    // except its contents: inline dot + text, so line-height is unchanged.
+    const outerSpan = btn.querySelector(':scope > span') || btn;
+    outerSpan.innerHTML = '<span class="scs-dot"></span><span class="scs-label-text">Crack Status…</span>';
+    btn.title = 'Crack / protection status for this game';
+
+    let panel = null;
+    btn.addEventListener('click', (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      if (panel) { panel.remove(); panel = null; return; }
+      if (!btn._data) { // still loading: open the status site directly
+        GM_openInTab('https://gamestatus.info/', { active: true, insert: true });
+        return;
+      }
+      panel = buildPanel(appId, btn._data, btn._status, btn._title);
+      wrapEl.appendChild(panel); // in wrapper, OUTSIDE the anchor
+      // Flip ABOVE the button when the panel wouldn't fit below it
+      // (tall panel near the bottom edge used to be clipped off-screen).
+      // Panel height is measured after append; max-height CSS is the
+      // backstop so it scrolls instead of overflowing either way.
+      const btnRect = btn.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - btnRect.bottom;
+      const spaceAbove = btnRect.top;
+      if (panel.scrollHeight > spaceBelow && spaceAbove > spaceBelow) panel.classList.add('scs-panel-up');
+      const close = (e) => { if (!wrapEl.contains(e.target)) { panel.remove(); panel = null; document.removeEventListener('click', close); } };
+      setTimeout(() => document.addEventListener('click', close), 0);
+    });
+
+    // Insert wrapper before the native button.
+    if (anchor.before) panelParent.insertBefore(wrapEl, anchor.before);
+    else panelParent.appendChild(wrapEl);
+
+    // Whitespace-separated row (no flex gap): add a whitespace text node
+    // on BOTH sides (old code only did the left side — the uneven gap).
+    if (!flexGap) {
+      const parent = wrapEl.parentNode;
+      if (parent) {
+        const prevSib = wrapEl.previousSibling;
+        if (prevSib && prevSib.nodeType === 1) parent.insertBefore(document.createTextNode(' '), wrapEl);
+        const nextSib = wrapEl.nextSibling;
+        if (nextSib && nextSib.nodeType === 1) parent.insertBefore(document.createTextNode(' '), wrapEl.nextSibling);
+      }
+    }
+    return btn;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Main                                                                */
+  /* ------------------------------------------------------------------ */
+
+  async function init() {
+    const appId = getAppId();
+    if (!appId) return;
+
+    // Wait briefly for Steam's header to render, then mount the button.
+    let btn = null;
+    for (let i = 0; i < 20 && !btn; i++) {
+      btn = mount(appId);
+      if (!btn) await new Promise((r) => setTimeout(r, 250));
+    }
+    if (!btn) return;
+
+    const title = await fetchGameTitle(appId);
+    const data = await fetchStatus(appId, title);
+    const status = classify(data);
+
+    btn._data = data; btn._status = status; btn._title = title;
+    btn.dataset.status = status.key;
+    btn.querySelector('.scs-label-text').textContent = status.label;
+    btn.title = `${status.label}${status.sub ? ' — ' + status.sub : ''} · click for details`;
+    if (data && data.slug) btn.href = `https://gamestatus.info/${data.slug}/`;
+  }
+
+  if (typeof GM_registerMenuCommand === 'function') {
+    GM_registerMenuCommand('Steam Crack Status: clear cache', () => {
+      GM_setValue(CACHE_KEY, '{}');
+      location.reload();
+    });
+  }
+
+  init().catch((err) => console.warn('[Steam Crack Status]', err));
+})();

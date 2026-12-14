@@ -1,0 +1,7 @@
+# OS / editor clutter
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*~

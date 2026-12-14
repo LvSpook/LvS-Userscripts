@@ -1,0 +1,59 @@
+# Userscripts by LvS
+
+Browser userscripts for Chrome, Edge and Brave, installed with
+[Tampermonkey](https://www.tampermonkey.net/) or Violentmonkey. This repo is
+the home for scripts that live in the browser and do one job well, each in
+its own file at the top level so it can be installed straight from the repo.
+
+## Steam Crack Status
+
+`steam-crack-status.user.js` puts a Steam-styled status button beside the
+Community Hub and wishlist buttons on Steam game pages. The button carries
+the cracked / bypassed / protected state at a glance, and clicking it opens a
+small panel with the protection, who cracked it, the release and crack dates,
+and a link to the game's CS.RIN.RU topic.
+
+### Install
+
+1. Install [Tampermonkey](https://www.tampermonkey.net/) or Violentmonkey.
+2. Open the
+   [raw file](https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-crack-status.user.js)
+   and accept the install, or create a new script and paste the file in.
+
+### How it works
+
+- **Status comes from the trackers, not from a download.** GameStatus.info
+  is the primary source; CrackWatcher corroborates bypasses it may spell
+  differently, and CrackRelease is only consulted when nothing else has the
+  game. A live bypass or crack report wins over a stale "uncracked" result.
+- **The panel is Steam's own button, cloned.** Where the native Community
+  Hub anchor is available the script clones it, so spacing and styling match
+  the row it sits in; the click opens a panel hung off a wrapper span, never
+  inside the anchor, so panel links always reach the browser.
+- **One link in the panel: the CS.RIN.RU topic.** The script resolves the
+  game's real topic live in your logged-in browser by searching the forum
+  newest-first and accepting only a topic whose title contains the full
+  game name. Leftovers and pinned topics elsewhere on the search page are
+  ignored, and when nothing matches exactly the panel falls back to the
+  sorted search page rather than risking a wrong topic.
+- **Cracked-by is shown in English only.** GameStatus returns the cracking
+  group in Russian (with an English field alongside); the panel always
+  prefers the English name and never prints Cyrillic.
+- **Results are cached for a day, misses are not cached at all.** A game
+  that gets tracked tomorrow shows up on the next visit instead of staying
+  invisible for a full day, as F1 25 once did.
+- **Nothing is downloaded.** The script only reads status pages and opens
+  the one topic link. Status data is community-maintained and can lag real
+  releases.
+
+### Honest limits
+
+- Store pages and the Steam Community app hub only.
+- The CS.RIN.RU topic lookup needs you logged in to the forum; logged out,
+  it falls back to the search page.
+- Windows only is not a limit here — the script runs wherever Tampermonkey
+  does.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
