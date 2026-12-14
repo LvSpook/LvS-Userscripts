@@ -66,8 +66,13 @@
     // (/games/officialservers/) get their own label so the panel says
     // exactly what Online-Fix categorizes, nothing more.
     if (data && data.onlineFix && data.onlineFix.url) {
+      // v2.3.1: when the fix needs a different store than Steam
+      // (e.g. Palworld's is Microsoft Store), say so in the button
+      // itself — the panel row explains why it matters.
+      const suffix = data.onlineFix.needsOtherStore && data.onlineFix.platform
+        ? ' · ' + data.onlineFix.platform : '';
       links.push({
-        label: data.onlineFix.official ? 'Online-Fix — official servers' : 'Online-Fix — game page',
+        label: (data.onlineFix.official ? 'Online-Fix — official servers' : 'Online-Fix — game page') + suffix,
         href: data.onlineFix.url,
       });
     }
@@ -127,6 +132,53 @@
       push(onlineFixNorm(reg.split(':')[0]));
     }
     return out.filter(Boolean);
+  }
+
+  // Parse the "Play via" platform off an Online-Fix game page.
+  // The field is Russian on every version of the site
+  // ("Игра через:</b> <a ...>Microsoft Store</a>") while the values
+  // are English store names, so the page is decoded as windows-1251
+  // (GM_xmlhttpRequest text would mojibake the label). Returns
+  // { platform, needsOtherStore } or null when no field is found;
+  // needsOtherStore = the field names no Steam at all, i.e. the fix
+  // targets another store's build ("Steam + Epic account" still
+  // counts as Steam — the game itself is the Steam one).
+  function parseOnlineFixPlatform(html) {
+    if (!html) return null;
+    const m = html.match(/(?:Игра через|Play via)\s*:\s*<\/b>\s*([\s\S]{0,300}?)(?:<br|<b>\s*(?:Страница|Game page))/i)
+      || html.match(/(?:Игра через|Play via)\s*:\s*<\/b>\s*([^\n<]{1,120})/i);
+    if (!m) return null;
+    let platform = m[1]
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;|&#160;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/\s+/g, ' ')
+      .replace(/аккаунт/gi, 'account')
+      .replace(/Epic Game Store/gi, 'Epic Games Store')
+      .trim().replace(/[\s.,;]+$/, '');
+    if (!platform || platform.length > 80) return null;
+    return { platform, needsOtherStore: !/\bsteam\b/i.test(platform) };
+  }
+
+  function gmGetBuffer(url) {
+    return new Promise((resolve, reject) => {
+      GM_xmlhttpRequest({
+        method: 'GET', url, timeout: 15000, responseType: 'arraybuffer',
+        onload: (r) => (r.status >= 200 && r.status < 300 ? resolve(r.response) : reject(new Error('HTTP ' + r.status))),
+        onerror: reject, ontimeout: () => reject(new Error('timeout')),
+      });
+    });
+  }
+
+  async function fetchOnlineFixPlatform(url) {
+    let html = '';
+    try {
+      const buf = await gmGetBuffer(url);
+      html = new TextDecoder('windows-1251').decode(buf);
+    } catch {
+      html = await gmGet(url).catch(() => '');
+    }
+    return parseOnlineFixPlatform(html);
   }
 
   async function fetchOnlineFix(title) {
@@ -560,6 +612,17 @@
             changed = true;
           }
         }
+        // v2.3.1: entries cached by 2.3.0 have an onlineFix without
+        // platform fields — re-fetch once (search + page) to learn it.
+        if (data && !data.missing && data.onlineFix
+          && !Object.prototype.hasOwnProperty.call(data.onlineFix, 'platform')) {
+          const k = classify(data).key;
+          if (k === 'cracked' || k === 'bypass') {
+            const of = await fetchOnlineFix(title).catch(() => null);
+            data.onlineFix = of;
+            changed = true;
+          }
+        }
         if (data && !('pcgwRemovedText' in data)) {
           const protText = String(data.protections || '') + ' ' + String(data.readable_status || '');
           if (/denuvo/i.test(protText) || /crack/i.test(protText)) {
@@ -592,7 +655,11 @@
       const needsRin = !cached.rinUrl;
       const needsRemoval = !('pcgwRemovedText' in cached)
         && (/denuvo/i.test(String(cached.protections || '') + ' ' + String(cached.readable_status || '')) || /crack/i.test(String(cached.protections || '') + ' ' + String(cached.readable_status || '')));
-      if (needsRin || needsRemoval) {
+      // v2.3.1: 2.3.0-cached entries lack the platform fields — owe
+      // one re-check so the "needs other store" note can appear.
+      const needsOnlineFixPlat = (classify(cached).key === 'cracked' || classify(cached).key === 'bypass')
+        && cached.onlineFix && !Object.prototype.hasOwnProperty.call(cached.onlineFix, 'platform');
+      if (needsRin || needsRemoval || needsOnlineFixPlat) {
         (async () => {
           const title = await titleOrPromise;
           kickBackgroundEnrichment(appId, title, cached, onEnriched);
@@ -953,13 +1020,21 @@
     // means checked-and-not-found; absence means never checked (e.g.
     // a listing-lites entry opened on the game page before the
     // background check lands) → row omitted rather than guessing.
+    // v2.3.1: when the fix page's "Play via" platform is another
+    // store (no Steam), the row says so — the fix is for that
+    // store's version of the game, not the Steam one on this page.
+    const of = data.onlineFix;
     const ofRow = (!data.missing && ('onlineFix' in data))
-      ? ['Online-Fix', data.onlineFix
-        ? (data.onlineFix.official ? 'Official servers (Online-Fix)' : 'Fix page found (Online-Fix)')
+      ? ['Online-Fix', of
+        ? (of.official ? 'Official servers (Online-Fix)' : 'Fix page found (Online-Fix)')
+          + (of.needsOtherStore && of.platform ? ' · needs ' + of.platform + ' version' : '')
         : 'Not found']
       : null;
+    const ofPlatformRow = (of && of.platform && !of.needsOtherStore)
+      ? ['Online-Fix via', of.platform] : null;
     const rows = data.missing ? [] : [
       ...(ofRow ? [ofRow] : []),
+      ...(ofPlatformRow ? [ofPlatformRow] : []),
       ['Status', data.readable_status || status.sub || '—'],
       ['Protection', data.protections || '—'],
       ['Cracked by', englishGroupText(data)],

@@ -210,6 +210,15 @@ results, tagged "Delisted", linking to their real store page.
 
 ## Steam Crack Status
 
+### What's New in v2.3.1
+
+Some Online-Fix entries only work on another store's version of the
+game (Palworld's official-servers fix, for example, is Microsoft
+Store only). The panel now reads each fix page's own platform field
+and says so — "· needs Microsoft Store version" in the Online-Fix
+row and button, or an "Online-Fix via" row when the fix is for the
+Steam version after all.
+
 ### What's New in v2.3.0
 
 The click panel now answers the multiplayer question for cracked and
