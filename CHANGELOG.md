@@ -5,6 +5,10 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.3.3
+
+Author credit is now "LvSpook" instead of "Luke V".
+
 ### What's New in v1.3.2
 
 The top section now splits by category, each under its own heading:
@@ -87,6 +91,10 @@ First release: delisted games appear natively in Steam search
 results, tagged "Delisted", linking to their real store page.
 
 ## Steam Crack Status
+
+### What's New in v2.1.7
+
+Author credit is now "LvSpook" instead of "Luke V".
 
 ### What's New in v2.1.6
 
