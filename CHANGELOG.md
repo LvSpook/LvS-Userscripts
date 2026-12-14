@@ -5,6 +5,24 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Crack Status
 
+### What's New in v2.1.4
+
+Listing dots got a fast path, and updates check against GitHub directly again.
+
+- **Dots on wishlist/search actually appear now.** Rows used to run the
+  full game-page lookup (four trackers plus the wiki archive) per game;
+  any slow or failed request left the row stuck with no dot, forever.
+  Lists now use a light GameStatus-only check, and a row that misses
+  retries a few times instead of giving up. Trade-off: a game's *dot*
+  may say green "Cracked" on a list until you open its page once — the
+  full page check then records the removal and the dot turns blue.
+  Untracked rows (Benchmark Tools, DLC upgrades) correctly stay dot-less.
+- **Install and update URLs point at raw GitHub again.** The jsDelivr CDN
+  could serve a days-old copy on its `@main` branch, so "no update yet"
+  sometimes meant "CDN hasn't caught up". The Install button on the
+  project page now installs in one click, and your manager checks GitHub
+  for new versions on its usual daily schedule.
+
 ### What's New in v2.1.3
 
 Protection Removed actually works now, and the listing dots find their app ids.

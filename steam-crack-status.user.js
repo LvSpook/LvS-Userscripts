@@ -1,12 +1,12 @@
 // ==UserScript==
 // @name         Steam Crack Status
 // @namespace    https://github.com/LvSpook
-// @version      2.1.3
+// @version      2.1.4
 // @description  Adds a Steam-styled crack / protection status button to game pages. Click it for status details and the game's CS.RIN.RU topic.
 // @author       Luke V
 // @license      MIT
-// @downloadURL  https://cdn.jsdelivr.net/gh/LvSpook/LvS-Userscripts@main/steam-crack-status.user.js
-// @updateURL    https://cdn.jsdelivr.net/gh/LvSpook/LvS-Userscripts@main/steam-crack-status.user.js
+// @downloadURL  https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-crack-status.user.js
+// @updateURL    https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-crack-status.user.js
 // @match        https://store.steampowered.com/app/*
 // @match        https://steamcommunity.com/app/*
 // @match        https://store.steampowered.com/search/*
@@ -21,6 +21,7 @@
 // @connect      crackrelease.com
 // @connect      cs.rin.ru
 // @connect      store.steampowered.com
+// @connect      r.jina.ai
 // @grant        GM_addStyle
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
@@ -278,10 +279,43 @@
     host.insertBefore(dot, host.firstChild);
   }
 
+  // Fast status for listing rows ONLY: cache, else GameStatus by slug.
+  // The full fetchStatus() chain (CrackWatcher + CrackRelease + CS.RIN.RU
+  // + PCGW-via-Wayback per game) is far too slow/heavy for a list of rows
+  // and any stall/failure there left rows permanently dot-less. A row
+  // dot only needs cracked/removed/bypass/protected at a glance. The
+  // game-page button still runs the full chain and enriches the cache.
+  // Note: a lite-cached entry has no pcgwRemovedText/rinUrl, so the full
+  // path resolves those once on the game page (misses are never cached,
+  // exactly like fetchStatus).
+  async function fetchStatusLite(appId, title) {
+    const cached = cacheGet(appId);
+    if (cached) return cached;
+    for (const slug of slugCandidates(title)) {
+      try {
+        const parsed = JSON.parse(await gmGet(`${API_BASE}/${slug}/`));
+        if (parsed && (parsed.slug || parsed.title)) {
+          cacheSet(appId, parsed);
+          return parsed;
+        }
+      } catch { /* try next slug */ }
+    }
+    return { missing: true };
+  }
+
+  const LISTING_RETRY_MS = 20000;
+  const LISTING_MAX_TRIES = 6;
   async function processRow(row) {
     const appId = listingAppId(row);
     if (!appId || row.querySelector('.scs-list-dot, .scs-list-pending')) return;
+    // Retry budget per row element: a failed lookup unmarks the row so a
+    // later scan (MutationObserver) can try again, but not in a hot loop.
+    const tries = Number(row.dataset.scsTries || 0);
+    const lastTry = Number(row.dataset.scsLastTry || 0);
+    if (tries >= LISTING_MAX_TRIES || (tries > 0 && Date.now() - lastTry < LISTING_RETRY_MS)) return;
     row.dataset.scsAppid = appId;
+    row.dataset.scsTries = String(tries + 1);
+    row.dataset.scsLastTry = String(Date.now());
     const host = row.querySelector('.title, .gameListRowTitle, .wishlist_name, .search_name') || row;
     host.classList.add('scs-list-pending');
     try {
@@ -289,10 +323,17 @@
       // back to the appdetails name only when the row has none.
       const title = listingTitle(row) || await listingGameTitle(appId);
       if (!title) return;
-      const data = await fetchStatus(appId, title);
+      const data = await fetchStatusLite(appId, title);
       const info = statusInfo(data);
       if (info) addDot(row, info, data);
-    } catch { /* best-effort */ }
+    } catch (err) {
+      console.warn('[Steam Crack Status] listing lookup failed', appId, err);
+    } finally {
+      // Always unmark: dots are keyed on .scs-list-dot, and a row that
+      // got no dot (fetch miss / tracker miss) must be retryable by the
+      // observer instead of being skipped forever.
+      if (!row.querySelector('.scs-list-dot')) host.classList.remove('scs-list-pending');
+    }
   }
 
   const LISTING_SELECTOR = '.search_result_row, .wishlist_row, .gameListRowItem, .gameListRow';
