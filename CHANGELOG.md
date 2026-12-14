@@ -5,6 +5,35 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.0.4
+
+Faster, no more duplicated rows, and games Steam no longer answers
+for still show up.
+
+- **Duplication race fixed.** Steam re-renders the results list
+  several times while a search page settles, and two overlapping
+  runs could both insert the same rows (the doubled F1® 23/2020/2021
+  rows). Runs are now token-guarded: only the latest run may insert,
+  superseded runs bail out at every await point. Candidates are also
+  deduped by appid before fetching.
+- **Faster.** Appdetail results are cached for the session, so
+  filter/page re-renders no longer re-fetch the same games; the
+  candidate cap is trimmed and DLC/soundtrack/demo titles are dropped
+  by name before any network fetch instead of after. (Batched
+  multi-appid requests were tested and Steam currently answers them
+  with HTTP 400, so one-request-per-game stays.)
+- **Dataset fallback.** Some delisted games (e.g. F1® 2019) are in
+  the published delisted list but Steam's appdetails now returns
+  nothing for them, so they were silently dropped while their DLC
+  neighbours showed. They now render from the dataset entry itself
+  (title + "Delisted · since …" + CDN capsule art, no platform icons
+  or release date).
+
+Note on F1® 22: the base game genuinely isn't in the published
+delisted dataset (only its "Champions Content Bundle" DLC is, which
+the script correctly filters out), so it can't be shown until the
+dataset itself is fixed upstream.
+
 ### What's New in v1.0.3
 
 Delisted games now slot into the results inline, next to their

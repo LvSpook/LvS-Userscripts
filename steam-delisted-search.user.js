@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.0.3
+// @version      1.0.4
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page.
 // @author       Luke V
 // @license      MIT
@@ -44,6 +44,9 @@
   const INDEX_CACHE_KEY = 'sds_delisted_index_v3'; // v3: allowlisted redirect host (github.com + release-assets)
   const INDEX_TTL_MS = 24 * 60 * 60 * 1000;
   const MAX_RESULTS = 10; // delisted rows appended per search
+  const CANDIDATE_CAP = 12; // title-matched candidates checked per search
+  // DLC/soundtrack/video are skipped by name suffix before any fetch,
+  // and by appdetails type afterwards (see run()).
   const KEEP_TYPES = new Set(['game', 'software']); // skip DLC/soundtracks/videos
 
   // Injected elements (heading + rows) all carry one of these classes,
@@ -231,29 +234,43 @@
   /* Steam appdetails (only for the few matching candidates)             */
   /* ------------------------------------------------------------------ */
 
+  // Per-session memo of appdetails results (including failures as
+  // null), so filter/pagination re-renders don't re-fetch the same
+  // candidates every time Steam re-renders the list. This is the
+  // main speed win after the first search of a session.
+  const detailsCache = new Map();
+
   async function fetchAppDetails(appids) {
     // appdetails still answers for many delisted apps (FH4 returns full
-    // data). Steam currently rejects batched multi-appid calls with
-    // 400/null, so fetch one appid at a time with a small concurrency
-    // cap. No filters=basic: that drops release_date and platforms,
-    // which the row needs to look native. Entries with success:false
-    // are dead (fully removed) and get skipped; one failed request
-    // must not sink the whole section.
+    // data), but it is one request per appid — Steam rejects batched
+    // multi-appid calls with HTTP 400 (verified), so the only levers
+    // are a concurrency cap, caching, and checking fewer candidates.
+    // Full data (no filters=basic) is needed for release date and
+    // platforms; the dataset-fallback row covers entries for which
+    // appdetails returns success:false (see run()).
     const out = {};
     let next = 0;
     async function worker() {
       while (next < appids.length) {
         const id = String(appids[next++]);
+        if (detailsCache.has(id)) {
+          const cached = detailsCache.get(id);
+          if (cached) out[id] = cached;
+          continue;
+        }
+        let data = null;
         try {
           const url = 'https://store.steampowered.com/api/appdetails?appids=' + encodeURIComponent(id)
             + '&cc=' + encodeURIComponent(storeCountry()) + '&l=english';
           const json = JSON.parse(await gmGet(url));
           const row = json && json[id];
-          if (row && row.success && row.data) out[id] = row.data;
-        } catch { /* skip this candidate */ }
+          if (row && row.success && row.data) data = row.data;
+        } catch { /* treated as a miss — dataset fallback may still apply */ }
+        detailsCache.set(id, data);
+        if (data) out[id] = data;
       }
     }
-    await Promise.all(Array.from({ length: Math.min(4, appids.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(6, appids.length) }, worker));
     return out;
   }
 
@@ -399,7 +416,17 @@
       .forEach((el) => el.remove());
   }
 
+  // Monotonic run token: Steam re-renders the results container
+  // several times while a search page settles, and each re-render
+  // schedules a run. Without this guard two overlapping async runs
+  // both pass their checks and both insert — the duplicated F1 rows
+  // in v1.0.3. Only the latest run may insert; superseded runs bail
+  // out at every await boundary.
+  let runToken = 0;
+
   async function run(query) {
+    const myToken = ++runToken;
+    const stale = () => myToken !== runToken;
     const container = $('#search_resultsRows');
     if (!container) return;
     clearSection(container);
@@ -408,6 +435,7 @@
     let entries;
     try {
       entries = await loadIndex();
+      if (stale()) return;
     } catch (err) {
       // Visible on purpose: a silent failure here reads as "the script
       // does nothing", which is exactly how a broken allowlist hid for
@@ -431,29 +459,54 @@
         .map((el) => el.getAttribute('data-ds-appid')).filter(Boolean),
     );
 
+    // Dedupe by appid first (the dataset has none, but belt-and-braces
+    // costs nothing), then drop obvious non-games by name suffix
+    // BEFORE any network fetch: most of the old 20-candidate cap was
+    // spent appdetail-checking DLC. An optional "Edition"/upgrade tag
+    // after a suffix ("F1 23: Champions Upgrade") still counts as DLC.
+    const seen = new Set();
+    const isDlcName = (name) => /\b(dlc|soundtrack|original soundtrack|demo)\b|\bcontent bundle\b|\bupgrade\b/i.test(String(name || ''));
     const candidates = entries
-      .filter((e) => e.appid && !visible.has(e.appid) && titleMatches(query, e.name))
+      .filter((e) => {
+        if (!e.appid || visible.has(e.appid) || seen.has(e.appid)) return false;
+        seen.add(e.appid);
+        return !isDlcName(e.name) && titleMatches(query, e.name);
+      })
       .sort((x, y) => rankMatch(x, query) - rankMatch(y, query)
         || String(y.lastListed).localeCompare(String(x.lastListed))
         || x.name.localeCompare(y.name))
-      .slice(0, MAX_RESULTS * 2); // headroom: some candidates' appdetails will fail or be DLC
+      .slice(0, Math.max(MAX_RESULTS, CANDIDATE_CAP));
 
     if (!candidates.length) return;
 
     let details;
     try {
       details = await fetchAppDetails(candidates.map((c) => c.appid));
+      if (stale()) return;
     } catch (err) {
       console.warn('[Steam Delisted Search] appdetails failed', err);
       return;
     }
 
-    const kept = candidates
-      .map((c) => ({ entry: c, data: details[String(c.appid)] }))
-      .filter(({ data }) => data && KEEP_TYPES.has(String(data.type || '').toLowerCase()))
-      .slice(0, MAX_RESULTS);
+    // Keep full appdetails games/software. For candidates Steam no
+    // longer answers for at all (success:false — e.g. F1 2019), fall
+    // back to the dataset entry itself so the game still appears:
+    // name and delisted date come from the dataset, and the row
+    // builds capsule art from the CDN pattern with no platforms or
+    // release date. A wrong row is still clickable and honest; a
+    // silently missing game is not.
+    const kept = [];
+    for (const entry of candidates) {
+      const data = details[String(entry.appid)];
+      if (data && KEEP_TYPES.has(String(data.type || '').toLowerCase())) {
+        kept.push({ entry, data });
+      } else if (!data) {
+        kept.push({ entry, data: { name: entry.name, type: 'game', platforms: {}, capsule_image: '' } });
+      }
+      if (kept.length >= MAX_RESULTS) break;
+    }
 
-    if (!kept.length) return;
+    if (!kept.length || stale()) return;
 
     insertRows(container, kept);
   }
