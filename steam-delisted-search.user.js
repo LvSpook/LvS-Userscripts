@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.0.2
+// @version      1.0.3
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page.
 // @author       Luke V
 // @license      MIT
@@ -46,9 +46,12 @@
   const MAX_RESULTS = 10; // delisted rows appended per search
   const KEEP_TYPES = new Set(['game', 'software']); // skip DLC/soundtracks/videos
 
-  // Injected section header ids, so repeat runs (pagination, filter
-  // changes) replace rather than duplicate.
+  // Injected elements (heading + rows) all carry one of these classes,
+  // so repeat runs (pagination, filter changes) replace rather than
+  // duplicate. v1.0.2's cleanup only matched the heading class and
+  // left the rows behind — every re-render stacked another copy.
   const SECTION_CLASS = 'sds-delisted-section';
+  const ROW_CLASS = 'sds-delisted-row';
   const HEADING_ID = 'sds-delisted-heading';
 
   /* ------------------------------------------------------------------ */
@@ -103,6 +106,38 @@
     if (n.startsWith(q)) return 1;
     if (n.includes(q)) return 2;
     return 3;
+  }
+
+  // Title similarity for inline placement: how many of the delisted
+  // game's tokens appear in a Steam result's title. Returns the best
+  // Steam row (or null when nothing on the page shares a meaningful
+  // token), so FH4 slots in next to FH5/FH6 and reads as if it were
+  // never delisted. Numbers and single letters (4, 5, 6, X) are
+  // excluded from counting — every sequel shares them, so they say
+  // nothing about which neighbour a game belongs next to.
+  function titleTokens(name) {
+    return normalizeTitle(name).split(' ').filter((t) => t.length >= 2 && !/^\d+$/.test(t));
+  }
+
+  function bestNeighbour(name, steamRows) {
+    const mine = new Set(titleTokens(name));
+    if (!mine.size) return null;
+    let best = null;
+    let bestScore = 0;
+    for (const row of steamRows) {
+      const theirs = new Set(titleTokens(row.title));
+      let shared = 0;
+      for (const t of mine) if (theirs.has(t)) shared++;
+      // "forza"/"horizon" shared with FH5/FH6 is a strong signal; a
+      // single generic word (e.g. "war") is not — require at least 2
+      // shared tokens, or every shared token when the title is short.
+      const needed = Math.min(2, mine.size);
+      if (shared >= needed && shared > bestScore) {
+        best = row;
+        bestScore = shared;
+      }
+    }
+    return best;
   }
 
   function fmtDelistedDate(iso) {
@@ -250,7 +285,7 @@
     // real result", so wearing it made our re-renders look like Steam
     // changes and the section wiped itself. Visual parity comes from
     // cloned selectors in STYLES instead.
-    a.className = 'sds-delisted-row ds_collapse_flag';
+    a.className = ROW_CLASS + ' ds_collapse_flag';
     a.dataset.dsAppid = appid; // dataset name: data-ds-appid (so sibling scripts still see it)
     a.dataset.sdsDelisted = '1';
     a.setAttribute('data-ds-appid', appid);
@@ -360,7 +395,8 @@
   `;
 
   function clearSection(container) {
-    container.querySelectorAll('.' + SECTION_CLASS).forEach((el) => el.remove());
+    container.querySelectorAll('.' + SECTION_CLASS + ', .' + ROW_CLASS)
+      .forEach((el) => el.remove());
   }
 
   async function run(query) {
@@ -419,24 +455,53 @@
 
     if (!kept.length) return;
 
-    // Prepend above Steam's own results instead of appending after the
-    // first page of them: appending buried matches ~25 rows down where
-    // nobody sees them. True interleaving (FH4 sitting between FH5 and
-    // FH6 as if never delisted) isn't possible from the client — Steam
-    // ranks results server-side with delisted apps already removed, so
-    // there is no "correct" slot to compute; a top section is the
-    // honest equivalent.
-    const heading = document.createElement('div');
-    heading.className = SECTION_CLASS + ' sds-delisted-heading';
-    heading.id = HEADING_ID;
-    heading.textContent = 'Delisted matches';
-    const anchor = container.firstChild;
-    container.insertBefore(heading, anchor);
-    let ref = heading;
+    insertRows(container, kept);
+  }
+
+  // Insert each delisted row inline, right after the Steam result its
+  // title is most similar to (FH4 after FH6, before FH5 — as if never
+  // delisted). Steam's own ranking is server-side with delisted apps
+  // already removed, so this is the closest a client can get: we
+  // cannot know the exact slot Steam would have used, but title
+  // proximity puts sequels next to sequels, which is what reads
+  // natural. Rows with no similar neighbour on the page fall back to
+  // a labelled block at the top so they are still found immediately.
+  function insertRows(container, kept) {
+    const steamRows = [...container.querySelectorAll('.search_result_row:not(.' + ROW_CLASS + ')')]
+      .map((el) => ({
+        el,
+        title: (el.querySelector('.title') ? el.querySelector('.title').textContent : el.textContent || '').trim(),
+      }));
+
+    const topFallback = [];
+    // Track already-inserted rows per neighbour so multiple delisted
+    // games aimed at the same Steam result keep their rank order.
+    const insertedAfter = new Map();
+
     for (const { entry, data } of kept) {
       const row = buildRow(entry, data);
-      container.insertBefore(row, ref.nextSibling);
-      ref = row;
+      const neighbour = bestNeighbour(entry.name, steamRows);
+      if (!neighbour) {
+        topFallback.push(row);
+        continue;
+      }
+      const after = insertedAfter.get(neighbour.el) || neighbour.el;
+      container.insertBefore(row, after.nextSibling);
+      insertedAfter.set(neighbour.el, row);
+    }
+
+    if (topFallback.length) {
+      const heading = document.createElement('div');
+      heading.className = SECTION_CLASS + ' sds-delisted-heading';
+      heading.id = HEADING_ID;
+      heading.textContent = 'Delisted matches';
+      const anchor = container.firstChild;
+      container.insertBefore(heading, anchor);
+      let ref = heading;
+      for (const row of topFallback) {
+        container.insertBefore(row, ref.nextSibling);
+        ref = row;
+      }
     }
   }
 
@@ -463,7 +528,7 @@
       // search_result_row class, so this check is reliable now.
       const steamChanged = muts.some((m) =>
         [...m.addedNodes, ...m.removedNodes].some((n) =>
-          n.nodeType !== 1 || (n.classList && !n.classList.contains(SECTION_CLASS) && !n.classList.contains('sds-delisted-row'))));
+          n.nodeType !== 1 || (n.classList && !n.classList.contains(SECTION_CLASS) && !n.classList.contains(ROW_CLASS))));
       if (steamChanged) schedule();
     });
     obs.observe(container, { childList: true });
@@ -492,7 +557,7 @@
       tries++;
       // Count Steam's own rows only — our injected rows no longer carry
       // that class since v1.0.1 (see buildRow).
-      const rows = document.querySelectorAll('#search_resultsRows .search_result_row:not(.sds-delisted-row)').length;
+      const rows = document.querySelectorAll('#search_resultsRows .search_result_row:not(.' + ROW_CLASS + ')').length;
       if (rows > 0 || tries > 20) {
         clearInterval(iv);
         observe();

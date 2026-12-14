@@ -5,6 +5,24 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.0.3
+
+Delisted games now slot into the results inline, next to their
+successors — plus a fix for duplicated rows.
+
+- **Inline insertion by title proximity.** Each delisted row is now
+  inserted right after the Steam result whose title is most similar
+  (Forza Horizon 4 lands after Forza Horizon 6, before Forza Horizon
+  5 — as if never delisted). Steam's own ranking is server-side with
+  delisted apps already removed, so the exact slot Steam would have
+  used can't be known; the sequel-next-to-sequel placement is the
+  closest client-side equivalent. Games with no similar neighbour on
+  the page fall back to a labelled block at the top.
+- **Duplication bug fixed.** v1.0.2's re-run cleanup removed only the
+  heading element, leaving injected rows behind — so every Steam
+  re-render (filter or page change) stacked another copy of each
+  delisted row.
+
 ### What's New in v1.0.2
 
 Delisted matches now sit at the top and look like real results.
