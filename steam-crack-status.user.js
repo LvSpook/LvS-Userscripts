@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Crack Status
 // @namespace    https://github.com/LvSpook
-// @version      2.1.4
+// @version      2.1.5
 // @description  Adds a Steam-styled crack / protection status button to game pages. Click it for status details and the game's CS.RIN.RU topic.
 // @author       Luke V
 // @license      MIT
@@ -9,9 +9,9 @@
 // @updateURL    https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-crack-status.user.js
 // @match        https://store.steampowered.com/app/*
 // @match        https://steamcommunity.com/app/*
-// @match        https://store.steampowered.com/search/*
-// @match        https://store.steampowered.com/wishlist/*
-// @match        https://steamcommunity.com/games/*
+// @match        https://store.steampowered.com/search*
+// @match        https://store.steampowered.com/wishlist*
+// @match        https://steamcommunity.com/games*
 // @match        https://steamcommunity.com/id/*/games*
 // @connect      gamestatus.info
 // @connect      www.pcgamingwiki.com
