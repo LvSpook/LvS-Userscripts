@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Crack Status
 // @namespace    https://github.com/LvSpook
-// @version      2.1.0
+// @version      2.1.1
 // @description  Adds a Steam-styled crack / protection status button to game pages. Click it for status details and the game's CS.RIN.RU topic.
 // @author       Luke V
 // @license      MIT
@@ -14,6 +14,7 @@
 // @match        https://steamcommunity.com/games/*
 // @match        https://steamcommunity.com/id/*/games*
 // @connect      gamestatus.info
+// @connect      www.pcgamingwiki.com
 // @connect      crackwatcher.com
 // @connect      crackrelease.com
 // @connect      cs.rin.ru
@@ -175,13 +176,25 @@
   /* ------------------------------------------------------------------ */
 
   function listingAppId(row) {
+    // Steam list rows carry the app id in data attributes, NOT in an
+    // /app/ link — search_result_row has no anchor at all. Check the
+    // row's own data first, then its id (wishlist_row_123), then a
+    // descendant data attribute, and only then an anchor href.
+    const direct = row.getAttribute('data-ds-appid') || row.getAttribute('data-appid')
+      || (row.id || '').match(/(\d+)\s*$/)?.[1];
+    if (direct && /^\d+$/.test(direct)) return direct;
+    const inner = row.querySelector('[data-ds-appid], [data-appid]');
+    if (inner) {
+      const v = inner.getAttribute('data-ds-appid') || inner.getAttribute('data-appid');
+      if (v && /^\d+$/.test(v)) return v;
+    }
     const a = row.querySelector('a[href*="/app/"]');
     if (!a) return null;
     const m = a.getAttribute('href').match(/\/app\/(\d+)/);
     return m ? m[1] : null;
   }
   function listingTitle(el) {
-    const t = el.querySelector('.title, .gameListRowTitle, .search_name, [class*="gameName"], [class*="title"]');
+    const t = el.querySelector('.title, .gameListRowTitle, .wishlist_name, .search_name, [class*="gameName"], [class*="title"]');
     return t ? (t.textContent || '').trim() : '';
   }
   async function listingGameTitle(appId) {
@@ -209,25 +222,37 @@
     host.insertBefore(dot, host.firstChild);
   }
 
+  async function processRow(row) {
+    const appId = listingAppId(row);
+    if (!appId || row.querySelector('.scs-list-dot, .scs-list-pending')) return;
+    row.dataset.scsAppid = appId;
+    const host = row.querySelector('.title, .gameListRowTitle, .wishlist_name, .search_name') || row;
+    host.classList.add('scs-list-pending');
+    try {
+      // Prefer the title already on the page (no extra fetch), falling
+      // back to the appdetails name only when the row has none.
+      const title = listingTitle(row) || await listingGameTitle(appId);
+      if (!title) return;
+      const data = await fetchStatus(appId, title);
+      const key = statusDotKey(data);
+      if (key) addDot(row, key);
+    } catch { /* best-effort */ }
+  }
+
+  const LISTING_SELECTOR = '.search_result_row, .wishlist_row, .gameListRowItem, .gameListRow';
   async function initListings() {
-    const rows = [...document.querySelectorAll('.search_result_row, .wishlist_row, .gameListRowItem, .gameListRow')];
-    if (!rows.length) return;
-    for (const row of rows) {
-      const appId = listingAppId(row);
-      if (!appId || row.querySelector('.scs-list-dot, .scs-list-pending')) continue;
-      row.dataset.scsAppid = appId;
-      const pending = row.querySelector('.title, .gameListRowTitle') || row;
-      pending.classList.add('scs-list-pending');
-      void (async () => {
-        try {
-          const title = await listingGameTitle(appId);
-          if (!title) return;
-          const data = await fetchStatus(appId, title);
-          const key = statusDotKey(data);
-          if (key) addDot(row, key);
-        } catch { /* best-effort */ }
-      })();
-    }
+    const scan = () => { document.querySelectorAll(LISTING_SELECTOR).forEach((r) => void processRow(r)); };
+    scan();
+    // Wishlist and search load/paginate rows via AJAX after first paint —
+    // a one-shot scan misses everything that arrives later. Watch for new
+    // rows and process them as they appear.
+    let queued = false;
+    const obs = new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; scan(); });
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
   }
 
   // CrackRelease (CrackWatch) game pages are WordPress posts at /{slug}/
@@ -312,6 +337,17 @@
         cached.rinUrl = await fetchRinTopic(title).catch(() => null);
         if (cached.rinUrl) cacheSet(appId, cached);
       }
+      // Entries cached before the PCGW removal check existed have no
+      // pcgwRemovedText field — resolve once (only for games removal can
+      // apply to) so a removed game stops showing Cracked immediately.
+      if (!('pcgwRemovedText' in cached)) {
+        const protText = String(cached.protections || '') + ' ' + String(cached.readable_status || '');
+        if (/denuvo/i.test(protText) || /crack/i.test(protText)) {
+          const rem = await fetchPcgwRemoval(appId).catch(() => null);
+          if (rem) { cached.pcgwRemovedText = rem.removedText; cached.pcgwRemovedDate = rem.removedDate; }
+        }
+        cacheSet(appId, cached);
+      }
       return cached;
     }
     let data = null;
@@ -324,6 +360,15 @@
     // CrackWatcher corroborates bypasses GameStatus may spell differently
     // (e.g. "Bypassed … with DenuvOwO Hypervisor"). Best-effort: any
     // failure just leaves the GameStatus result standing.
+    // PCGamingWiki removal check (by app id, no slug guessing). Runs
+    // alongside the trackers; classify() lets it outrank stale crack
+    // wording. Only fetched for games a tracker claims are cracked,
+    // bypassed or Denuvo-protected — the only ones removal can apply to.
+    const protText = String((data && data.protections) || '') + ' ' + String((data && data.readable_status) || '');
+    if (data && !data.missing && (/denuvo/i.test(protText) || /crack/i.test(protText))) {
+      const rem = await fetchPcgwRemoval(appId).catch(() => null);
+      if (rem) { data.pcgwRemovedText = rem.removedText; data.pcgwRemovedDate = rem.removedDate; }
+    }
     const cw = await fetchCrackWatcher(title).catch(() => null);
     if (cw) {
       if (!data || data.missing) data = { missing: false };
@@ -380,6 +425,24 @@
     return null;
   }
 
+  // PCGamingWiki records Denuvo removals the crack trackers never
+  // update: e.g. F1 2020 — "Denuvo Anti-Piracy DRM removed as of
+  // September 30, 2021" — while GameStatus still shows a (nonsense)
+  // "cracked in 2282 days by CODEX" entry and CrackWatcher echoes it.
+  // The wiki page states, in its availability notes, "... DRM removed
+  // as of <date>" when a publisher took the protection out. That
+  // wording is the removal signal; nothing else on the page claims it.
+  // Best-effort: Cloudflare or a missing page just leaves it unset.
+  async function fetchPcgwRemoval(appId) {
+    try {
+      const html = await gmGet(`https://www.pcgamingwiki.com/api/appid.php?appid=${appId}`);
+      const text = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      const m = text.match(/DRM removed as of ([A-Za-z]+ \d{1,2}, \d{4})/i)
+        || text.match(/([A-Za-z]+ DRM[^.]{0,60}removed[^.]{0,40})/i);
+      return m ? { removedText: m[0], removedDate: m[1] } : null;
+    } catch { return null; }
+  }
+
   /* Status classification -> { key, label, detail } */
   function classify(data) {
     if (!data || data.missing) return { key: 'unknown', label: 'Crack Status', sub: 'Not in database' };
@@ -404,18 +467,20 @@
         || 'Hypervisor';
       return { key: 'bypass', label: 'Hypervisor Bypass', sub: `${who.trim()} · ${data.readable_status || prot}` };
     }
+    // Protection-removed wins over cracker wording: when the publisher
+    // took the protection out, the trackers often still carry a stale
+    // "cracked" entry (F1 2020: GameStatus claims CODEX cracked it
+    // 2,282 days after release, a year after Codemasters actually
+    // removed Denuvo). PCGamingWiki's removal note is the signal —
+    // check it before any cracked test, after the bypass test (a
+    // bypassed game is still protected; a removed one is not).
+    const removedText = `${data.pcgwRemovedText || ''} ${data.readable_status || ''}`;
+    if (/drm removed|protection removed|denuvo removed/i.test(removedText)) {
+      return { key: 'removed', label: 'Protection Removed', sub: data.pcgwRemovedDate ? `Removed ${data.pcgwRemovedDate}` : (data.readable_status || 'Protection removed') };
+    }
     if (/drm[- ]?free|gog/.test(prot) && /crack|drm-free/.test(status)) return { key: 'cracked', label: 'DRM-Free', sub: data.readable_status || 'No DRM' };
     if (crackDate || /\bcracked\b/.test(status)) return { key: 'cracked', label: 'Cracked', sub: data.readable_status || ('Cracked ' + crackDate) };
     if (/bypass/.test(status)) return { key: 'bypass', label: 'Bypass Available', sub: data.readable_status };
-    // Protection removed (e.g. Denuvo taken out by the publisher): the
-    // game is legally playable with no third-party DRM. Detected when
-    // the tracker says so in readable_status / crack_date text, or when
-    // a Denuvo entry's protections no longer list Denuvo but a crack
-    // date exists in the past (removal is how such games resolve —
-    // checked after the plain cracked test below would have claimed
-    // them, so keep this ahead of the generic cracked fallthrough).
-    const removedText = `${data.readable_status || ''} ${data.crack_date || ''} ${data.protections || ''}`;
-    if (/denuvo removed|protection removed|drm removed|removed by/i.test(removedText)) return { key: 'removed', label: 'Protection Removed', sub: data.readable_status || status };
     if (data.cwStatus && /crack/i.test(data.cwStatus) && !/uncrack/i.test(data.cwStatus)) return { key: 'cracked', label: 'Cracked', sub: data.cwStatus };
     // CrackRelease (last resort only — see fetchStatus): "CRACKED AFTER N DAYS"
     if (data.crStatus && /CRACKED AFTER/i.test(data.crStatus)) return { key: 'cracked', label: 'Cracked', sub: data.crStatus };

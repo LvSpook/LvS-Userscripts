@@ -5,6 +5,23 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Crack Status
 
+### What's New in v2.1.1
+
+Listing dots actually appear now, and Protection Removed reads PCGamingWiki.
+
+- **The dots on wishlist, search results and hub lists were looking for
+  the wrong thing.** Steam's list rows carry the app id in a `data-ds-appid`
+  attribute, not in an `/app/` link (search rows have no link at all), and
+  the rows are injected after the first paint. Dots now read the data
+  attribute and watch for rows as Steam loads them.
+- **Protection Removed now comes from PCGamingWiki.** The crack trackers
+  never update a game's entry when the publisher takes the protection
+  out — F1 2020 still showed "cracked in 2,282 days by CODEX" a year
+  after Codemasters removed Denuvo (30 Sep 2021, per PCGamingWiki). The
+  script now checks the wiki's removal note by app id, and that verdict
+  outranks the trackers' stale wording. Previously cached games pick it
+  up on their next visit without a cache clear.
+
 ### What's New in v2.1.0
 
 Auto-updates, listing dots, a protection-removed outcome, and a hover-note fix.
