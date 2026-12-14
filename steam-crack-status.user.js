@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Crack Status
 // @namespace    https://github.com/LvSpook
-// @version      2.2.1
+// @version      2.2.2
 // @description  Adds a Steam-styled crack / protection status button to game pages. Click it for status details and the game's CS.RIN.RU topic.
 // @author       LvSpook
 // @license      MIT
@@ -457,7 +457,7 @@
       // answered "no removal") so the background work runs once, not
       // on every page view. rinUrl-only changes keep the old caching.
       if (data && !data.missing && (changed || ('pcgwRemovedText' in data))) cacheSet(appId, data);
-      if (onDone) { try { onDone(data); } catch { /* repaint is cosmetic */ } }
+      if (onDone) { try { onDone(data, true); } catch { /* repaint is cosmetic */ } }
     })();
   }
 
@@ -548,7 +548,7 @@
         }
       } catch { /* corroboration is best-effort */ }
       if (data && !data.missing) cacheSet(appId, data);
-      if (onDone) { try { onDone(data); } catch { /* repaint is cosmetic */ } }
+      if (onDone) { try { onDone(data, true); } catch { /* repaint is cosmetic */ } }
     })();
   }
 
@@ -717,6 +717,12 @@
     .scs-btn[data-status="protected-recent"] .scs-dot { background: #ffb321; }
     .scs-btn[data-status="loading"] .scs-dot { background: transparent; border: 2px solid rgba(103,193,245,.3); border-top-color: #67c1f5; animation: scs-spin .7s linear infinite; }
     @keyframes scs-spin { to { transform: rotate(360deg); } }
+    /* First paint is in, but background corroborators may still refine
+       it: pulse the status dot (colour stays the current answer) and
+       the label carries a trailing ellipsis while this is set. paint()
+       in init() toggles data-pending and clears it on the final repaint. */
+    .scs-btn[data-pending="1"] .scs-dot { animation: scs-pulse 1.1s ease-in-out infinite; }
+    @keyframes scs-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 
     /* Panel is DROPDOWN by default; .scs-panel-up flips it above the
        button when there isn't room below (tall panels on short pages /
@@ -990,19 +996,22 @@
     // fast total (cache / GameStatus) immediately and the slow enrichers
     // (CS.RIN.RU topic, PCGW removal) repaint via onEnriched when done.
     let resolvedTitle = '';
-    const paint = (d) => {
+    let pending = true; // until a paint arrives with done=true
+    const paint = (d, done = false) => {
       if (!d) return;
       const status = classify(d);
       btn._data = d; btn._status = status; btn._title = resolvedTitle || d.title || '';
       btn.dataset.status = status.key;
+      btn.dataset.pending = done ? '0' : (pending ? '1' : '0');
+      if (done) pending = false;
       const lbl = btn.querySelector('.scs-label-text');
-      if (lbl) lbl.textContent = status.label;
+      if (lbl) lbl.textContent = status.label + (btn.dataset.pending === '1' ? '…' : '');
       btn.title = `${status.label}${status.sub ? ' — ' + status.sub : ''} · click for details`;
       if (d && d.slug) btn.href = `https://gamestatus.info/${d.slug}/`;
     };
     titlePromise.then((t) => { resolvedTitle = t; btn._title = t; }).catch(() => {});
     const data = await fetchStatus(appId, titlePromise, paint);
-    paint(data);
+    paint(data); // not done: background corroborators may still refine this
   }
 
   if (typeof GM_registerMenuCommand === 'function') {

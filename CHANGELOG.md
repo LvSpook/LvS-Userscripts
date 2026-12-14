@@ -98,6 +98,13 @@ results, tagged "Delisted", linking to their real store page.
 
 ## Steam Crack Status
 
+### What's New in v2.2.2
+
+While the background checks can still refine the button's answer,
+its dot now pulses and the label shows a trailing ellipsis — so a
+fresh game's first answer is clearly provisional until the pulse
+stops.
+
 ### What's New in v2.2.1
 
 Fixed the delisted-row dot selector (v2.2.0 used the wrong class
