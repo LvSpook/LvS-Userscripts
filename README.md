@@ -52,11 +52,29 @@ and a link to the game's CS.RIN.RU topic.
 
 ### Honest limits
 
-- Store pages and the Steam Community app hub only.
+- Store pages and the Steam Community app hub only, plus dots on
+  wishlist, search and hub game lists.
 - The CS.RIN.RU topic lookup needs you logged in to the forum; logged out,
   it falls back to the search page.
 - Windows only is not a limit here — the script runs wherever Tampermonkey
   does.
+
+## Adding a script (contributing conventions)
+
+One script per file, one job per script:
+
+- One `.user.js` file per script at the top level — its raw
+  `raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/<file>.user.js`
+  URL is the install and update URL, so keep the filename stable.
+- Header must carry `@name`, `@version`, `@description`, `@match` for the
+  pages it runs on, `@downloadURL`/`@updateURL` pointing at its raw file,
+  `@connect` for every host fetched with `GM_xmlhttpRequest`, and `@license MIT`.
+- Bump `@version` (SemVer) on every change and add a matching entry at the
+  top of `CHANGELOG.md` under that script's section.
+- Add a card to `docs/index.html` with `id="<kebab-script-name>"` and the
+  same version, plus a bullet update in the `README.md` section for it.
+- Keep the script self-contained: no build step, no bundler, no external
+  JS/CSS files. Comments explaining *why* beat comments restating *what*.
 
 ## License
 

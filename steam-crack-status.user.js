@@ -1,12 +1,18 @@
 // ==UserScript==
 // @name         Steam Crack Status
 // @namespace    https://github.com/LvSpook
-// @version      2.0.0
+// @version      2.1.0
 // @description  Adds a Steam-styled crack / protection status button to game pages. Click it for status details and the game's CS.RIN.RU topic.
 // @author       Luke V
 // @license      MIT
+// @downloadURL  https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-crack-status.user.js
+// @updateURL    https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-crack-status.user.js
 // @match        https://store.steampowered.com/app/*
 // @match        https://steamcommunity.com/app/*
+// @match        https://store.steampowered.com/search/*
+// @match        https://store.steampowered.com/wishlist/*
+// @match        https://steamcommunity.com/games/*
+// @match        https://steamcommunity.com/id/*/games*
 // @connect      gamestatus.info
 // @connect      crackwatcher.com
 // @connect      crackrelease.com
@@ -154,6 +160,74 @@
       push(reg.replace(/\s*[-–—(].*$/, ''));
     }
     return out;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Listing dots (wishlist / search results / hub game lists)         */
+  /*                                                                    */
+  /* A small coloured dot beside each game row title, coloured by      */
+  /* the same classify() outcome as the game-page button. Title is     */
+  /* read from a lightweight appdetails call (basic info only) — no    */
+  /* full per-game tracker scrape beyond the cached status check.      */
+  /* Cache is shared with the game-page button (same key). Misses are  */
+  /* NEVER cached, same rule as the button. Dots appear only once      */
+  /* their status resolves; unknown games simply get no dot.           */
+  /* ------------------------------------------------------------------ */
+
+  function listingAppId(row) {
+    const a = row.querySelector('a[href*="/app/"]');
+    if (!a) return null;
+    const m = a.getAttribute('href').match(/\/app\/(\d+)/);
+    return m ? m[1] : null;
+  }
+  function listingTitle(el) {
+    const t = el.querySelector('.title, .gameListRowTitle, .search_name, [class*="gameName"], [class*="title"]');
+    return t ? (t.textContent || '').trim() : '';
+  }
+  async function listingGameTitle(appId) {
+    try {
+      const json = JSON.parse(await gmGet('https://store.steampowered.com/api/appdetails?appids=' + appId + '&filters=basic'));
+      const d = json && json[appId] && json[appId].success && json[appId].data;
+      return d && d.name ? d.name : '';
+    } catch { return ''; }
+  }
+
+  const DOT_LABELS = { cracked: 'Cracked', removed: 'Protection removed', bypass: 'Hypervisor bypass', 'protected-old': 'Not cracked', 'protected-recent': 'Not cracked yet' };
+  function statusDotKey(data) {
+    if (!data || data.missing) return null;
+    const k = classify(data).key;
+    return (k === 'cracked' || k === 'removed' || k === 'bypass' || k === 'protected-old' || k === 'protected-recent') ? k : null;
+  }
+  function addDot(row, key) {
+    if (row.querySelector('.scs-list-dot')) return;
+    const host = row.querySelector('.title, .gameListRowTitle') || row;
+    const dot = document.createElement('span');
+    dot.className = 'scs-list-dot';
+    dot.dataset.status = key;
+    dot.title = DOT_LABELS[key] || 'Crack status';
+    dot.setAttribute('aria-label', dot.title);
+    host.insertBefore(dot, host.firstChild);
+  }
+
+  async function initListings() {
+    const rows = [...document.querySelectorAll('.search_result_row, .wishlist_row, .gameListRowItem, .gameListRow')];
+    if (!rows.length) return;
+    for (const row of rows) {
+      const appId = listingAppId(row);
+      if (!appId || row.querySelector('.scs-list-dot, .scs-list-pending')) continue;
+      row.dataset.scsAppid = appId;
+      const pending = row.querySelector('.title, .gameListRowTitle') || row;
+      pending.classList.add('scs-list-pending');
+      void (async () => {
+        try {
+          const title = await listingGameTitle(appId);
+          if (!title) return;
+          const data = await fetchStatus(appId, title);
+          const key = statusDotKey(data);
+          if (key) addDot(row, key);
+        } catch { /* best-effort */ }
+      })();
+    }
   }
 
   // CrackRelease (CrackWatch) game pages are WordPress posts at /{slug}/
@@ -333,6 +407,15 @@
     if (/drm[- ]?free|gog/.test(prot) && /crack|drm-free/.test(status)) return { key: 'cracked', label: 'DRM-Free', sub: data.readable_status || 'No DRM' };
     if (crackDate || /\bcracked\b/.test(status)) return { key: 'cracked', label: 'Cracked', sub: data.readable_status || ('Cracked ' + crackDate) };
     if (/bypass/.test(status)) return { key: 'bypass', label: 'Bypass Available', sub: data.readable_status };
+    // Protection removed (e.g. Denuvo taken out by the publisher): the
+    // game is legally playable with no third-party DRM. Detected when
+    // the tracker says so in readable_status / crack_date text, or when
+    // a Denuvo entry's protections no longer list Denuvo but a crack
+    // date exists in the past (removal is how such games resolve —
+    // checked after the plain cracked test below would have claimed
+    // them, so keep this ahead of the generic cracked fallthrough).
+    const removedText = `${data.readable_status || ''} ${data.crack_date || ''} ${data.protections || ''}`;
+    if (/denuvo removed|protection removed|drm removed|removed by/i.test(removedText)) return { key: 'removed', label: 'Protection Removed', sub: data.readable_status || status };
     if (data.cwStatus && /crack/i.test(data.cwStatus) && !/uncrack/i.test(data.cwStatus)) return { key: 'cracked', label: 'Cracked', sub: data.cwStatus };
     // CrackRelease (last resort only — see fetchStatus): "CRACKED AFTER N DAYS"
     if (data.crStatus && /CRACKED AFTER/i.test(data.crStatus)) return { key: 'cracked', label: 'Cracked', sub: data.crStatus };
@@ -379,6 +462,7 @@
       background: #8f98a0; box-shadow: 0 0 0 1px rgba(0,0,0,.5);
     }
     .scs-btn[data-status="cracked"] .scs-dot { background: #beee11; box-shadow: 0 0 6px rgba(190,238,17,.8); }
+    .scs-btn[data-status="removed"] .scs-dot { background: #67c1f5; box-shadow: 0 0 6px rgba(103,193,245,.8); }
     .scs-btn[data-status="bypass"] .scs-dot  { background: #ffb321; }
     .scs-btn[data-status="protected-old"] .scs-dot { background: #f87171; }
     .scs-btn[data-status="protected-recent"] .scs-dot { background: #ffb321; }
@@ -416,6 +500,12 @@
     .scs-link-primary { background: linear-gradient(to bottom, #66c0f4 5%, #417a9b 95%); text-shadow: 0 1px 1px rgba(0,0,0,.3); }
     .scs-note { color: #8f98a0; font-size: 11px; padding: 0 12px 10px; }
   .scs-note:empty { display: none; }
+    /* Listing dots */
+    .scs-list-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: middle; background: #8f98a0; box-shadow: 0 0 0 1px rgba(0,0,0,.5); flex: none; }
+    .scs-list-dot[data-status="cracked"] { background: #beee11; box-shadow: 0 0 6px rgba(190,238,17,.8); }
+    .scs-list-dot[data-status="removed"] { background: #67c1f5; box-shadow: 0 0 6px rgba(103,193,245,.8); }
+    .scs-list-dot[data-status="bypass"], .scs-list-dot[data-status="protected-recent"] { background: #ffb321; }
+    .scs-list-dot[data-status="protected-old"] { background: #f87171; }
   `);
 
   /* ------------------------------------------------------------------ */
@@ -477,6 +567,7 @@
     ].filter(([, v]) => v && v !== '—');
 
     const valueCls = status.key === 'cracked' ? 'scs-value-good'
+      : status.key === 'removed' ? 'scs-value-good'
       : status.key === 'bypass' || status.key === 'protected-recent' ? 'scs-value-warn'
       : status.key === 'protected-old' ? 'scs-value-bad' : '';
 
@@ -518,10 +609,12 @@
     const anchor = cluster ? { parent: cluster.panel, before: cluster.nativeBtn } : findAnchor();
     if (!anchor || !anchor.parent) return null; // header not rendered yet — retry loop handles it
 
-    // Clone Steam's actual Community Hub / Store Page anchor node when
-    // available (identical classes/span/computed styles); otherwise
-    // build the same btnv6_blue_hoverfade btn_medium button from scratch.
-    const btn = cluster && cluster.nativeBtn ? cluster.nativeBtn.cloneNode(true) : makeSteamButton();
+    // Build our button FRESH with the same classes Steam uses — never clone
+    // the native node. Cloning copies every attribute the other extension
+    // (PCGamingWiki tooltip) hooks its hover note onto the native button,
+    // and our clone showed that note too. A fresh node with identical
+    // classes/span looks the same and carries none of that baggage.
+    const btn = makeSteamButton();
     btn.classList.add('scs-btn');
 
     // Wrapper SPAN holds button + panel. Panel must NOT live inside the
@@ -532,6 +625,11 @@
     //  - whitespace row: whitespace text nodes both sides (below)
     const wrapEl = document.createElement('span');
     wrapEl.className = 'scs-wrap';
+    // Shield hover events from bubbling to page-level listeners another
+    // extension may use to attach its note (stopPropagation on mouseover).
+    for (const ev of ['mouseover', 'mouseenter', 'mousemove']) {
+      btn.addEventListener(ev, (e) => e.stopPropagation(), true);
+    }
     wrapEl.appendChild(btn);
 
     const panelParent = anchor.parent;
@@ -553,7 +651,12 @@
     }
 
     btn.dataset.status = 'loading';
-    btn.href = 'https://gamestatus.info/'; // replaced once data loads
+    // Defensive: strip anything inherited that another extension could
+    // key a tooltip/hover note on (fresh node, but cheap insurance).
+    for (const attr of [...btn.attributes].map((a) => a.name)) {
+      if (/^data-(tooltip|ds-|pcgw|hub-|panel)/i.test(attr)) btn.removeAttribute(attr);
+    }
+    btn.href = 'https://gamestatus.info/'; // replaced once data loads; clicks are intercepted anyway
     btn.target = '_blank'; btn.rel = 'noopener';
     btn.removeAttribute('data-panel');
     // Keep Steam's outer <span> (btn_medium sizing lives on it) untouched
@@ -636,5 +739,7 @@
     });
   }
 
-  init().catch((err) => console.warn('[Steam Crack Status]', err));
+  const onGamePage = /\/app\/\d+/.test(location.pathname);
+  const run = onGamePage ? init() : initListings();
+  run.catch((err) => console.warn('[Steam Crack Status]', err));
 })();

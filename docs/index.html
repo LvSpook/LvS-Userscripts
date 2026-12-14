@@ -111,14 +111,14 @@
         <p>Every file at the top level is a script you can install. New ones land here first.</p>
       </div>
 
-      <article class="script-card">
+      <article class="script-card" id="steam-crack-status">
         <div class="script-head">
           <svg class="icon ico" aria-hidden="true"><use href="#i-game"/></svg>
           <div>
             <h3>Steam Crack Status</h3>
             <p>A Steam-styled status button on game pages.</p>
           </div>
-          <span class="ver">v2.0.0</span>
+          <span class="ver">v2.1.0</span>
         </div>
         <p>
           On Steam store pages and community app hubs, a small button sits beside
@@ -127,6 +127,18 @@
           panel with the protection, who cracked it, the release and crack dates,
           and the game's CS.RIN.RU topic.
         </p>
+        <div class="mock" role="img" aria-label="Mock-up of the Steam Crack Status button beside Steam's Community Hub button">
+          <span class="mock-game">Example Game</span>
+          <span class="mock-row">
+            <span class="mock-btn mock-btn-status"><span class="mock-dot mock-dot-cracked"></span>Cracked</span>
+            <span class="mock-btn">Community Hub</span>
+          </span>
+          <span class="mock-panel">
+            <span class="mock-panel-row"><span>Protection</span><b>Denuvo Anti-tamper</b></span>
+            <span class="mock-panel-row"><span>Cracked</span><b>Mar 25, 2026</b></span>
+            <span class="mock-panel-link">CS.RIN.RU — game topic</span>
+          </span>
+        </div>
         <ul>
           <li><strong>Status from the trackers, not a download.</strong> GameStatus.info leads, CrackWatcher corroborates, CrackRelease fills gaps. A live report beats a stale “uncracked”.</li>
           <li><strong>One link in the panel:</strong> the game's real CS.RIN.RU topic, resolved live in your logged-in browser and accepted only when a topic title contains the full game name. No match falls back to the sorted search page, never a wrong topic.</li>

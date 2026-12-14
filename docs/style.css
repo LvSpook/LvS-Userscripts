@@ -197,6 +197,19 @@ main > .wrap > section:first-of-type { border-top: 0; }
 .script-card li strong { color: var(--text); font-weight: 550; }
 .script-actions { justify-content: flex-start; }
 
+/* button mock — drawn example of the status button on a Steam page */
+.mock { margin: 0 0 18px; padding: 16px 18px; background: linear-gradient(180deg, #1b2838, #16202d); border: 1px solid #000; border-radius: 3px; color: #c7d5e0; font-family: "Motiva Sans", Arial, sans-serif; }
+.mock-game { display: block; color: #fff; font-size: 15px; font-weight: 700; margin-bottom: 10px; }
+.mock-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.mock-btn { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; font-size: 13px; font-weight: 600; color: #dcdedf; background: linear-gradient(to bottom, #799905 5%, #577a01 95%); border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
+.mock-btn-status { background: linear-gradient(to bottom, #3d4450 5%, #2c313a 95%); }
+.mock-dot { width: 8px; height: 8px; border-radius: 50%; background: #beee11; box-shadow: 0 0 6px rgba(190,238,17,.8); }
+.mock-panel { display: block; width: min(330px, 100%); padding: 10px 12px; background: linear-gradient(180deg, #1b2838, #16202d); border: 1px solid #000; border-radius: 3px; box-shadow: 0 8px 24px rgba(0,0,0,.7); }
+.mock-panel-row { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; margin-bottom: 4px; }
+.mock-panel-row span { color: #8f98a0; }
+.mock-panel-row b { color: #dcdedf; font-weight: 600; }
+.mock-panel-link { display: block; margin-top: 8px; padding: 7px 10px; text-align: center; font-size: 12px; font-weight: 700; color: #fff; background: linear-gradient(to bottom, #66c0f4 5%, #417a9b 95%); border-radius: 2px; }
+
 /* feature cards */
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .card { padding: 20px 22px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }

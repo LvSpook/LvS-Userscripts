@@ -5,6 +5,28 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Crack Status
 
+### What's New in v2.1.0
+
+Auto-updates, listing dots, a protection-removed outcome, and a hover-note fix.
+
+- **Auto-updates.** The header now carries `@downloadURL` and `@updateURL`
+  pointing at the raw file, so Tampermonkey/Violentmonkey update the script
+  themselves instead of needing a manual reinstall each version.
+- **Status dots on listings.** Wishlist rows, store search results and
+  community hub game lists now show a small coloured dot beside each game:
+  green for cracked, blue for protection removed, amber for bypass or
+  recently protected, red for long-uncracked. Same colours as the
+  game-page button, same shared cache.
+- **Protection removed is its own outcome.** When a tracker reports the
+  protection was taken out (e.g. Denuvo removed by the publisher) the
+  button says "Protection Removed" in blue, instead of the generic
+  "Cracked".
+- **The PCGamingWiki hover note no longer appears on our button.** The
+  button was built by cloning Steam's native Community Hub button, which
+  copied the attributes another extension keys its hover tooltip on. The
+  button is now built fresh with the same classes, and hover events are
+  shielded from page-level listeners.
+
 ### What's New in v2.0.0
 
 The GameStatus button is gone, and the CS.RIN.RU link opens the right topic.
