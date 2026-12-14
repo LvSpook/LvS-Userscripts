@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Crack Status
 // @namespace    https://github.com/LvSpook
-// @version      2.1.2
+// @version      2.1.3
 // @description  Adds a Steam-styled crack / protection status button to game pages. Click it for status details and the game's CS.RIN.RU topic.
 // @author       Luke V
 // @license      MIT
@@ -15,6 +15,8 @@
 // @match        https://steamcommunity.com/id/*/games*
 // @connect      gamestatus.info
 // @connect      www.pcgamingwiki.com
+// @connect      web.archive.org
+// @connect      archive.org
 // @connect      crackwatcher.com
 // @connect      crackrelease.com
 // @connect      cs.rin.ru
@@ -177,21 +179,34 @@
 
   function listingAppId(row) {
     // Steam list rows carry the app id in data attributes, NOT in an
-    // /app/ link — search_result_row has no anchor at all. Check the
-    // row's own data first, then its id (wishlist_row_123), then a
-    // descendant data attribute, and only then an anchor href.
-    const direct = row.getAttribute('data-ds-appid') || row.getAttribute('data-appid')
-      || (row.id || '').match(/(\d+)\s*$/)?.[1];
-    if (direct && /^\d+$/.test(direct)) return direct;
-    const inner = row.querySelector('[data-ds-appid], [data-appid]');
-    if (inner) {
-      const v = inner.getAttribute('data-ds-appid') || inner.getAttribute('data-appid');
-      if (v && /^\d+$/.test(v)) return v;
+    // /app/ link — search_result_row has no anchor at all. On the live
+    // search page the id sits on the row's wrapper <a> (data-ds-appid
+    // plus an href to /app/<id>/), with the row div nested inside, so
+    // check the row itself, every ancestor, and only then descendants
+    // and hrefs. Ancestor walk is capped so a stray id on <body> can
+    // never be picked up.
+    const fromEl = (el) => {
+      if (!el || !el.getAttribute) return null;
+      const v = el.getAttribute('data-ds-appid') || el.getAttribute('data-appid')
+        || (el.id || '').match(/(\d+)\s*$/)?.[1];
+      return v && /^\d+$/.test(v) ? v : null;
+    };
+    let el = row;
+    for (let hop = 0; el && hop < 4; hop++, el = el.parentElement) {
+      const v = fromEl(el);
+      if (v) return v;
+      const href = el.getAttribute && el.getAttribute('href');
+      const m = href && href.match(/\/app\/(\d+)/);
+      if (m) return m[1];
     }
-    const a = row.querySelector('a[href*="/app/"]');
-    if (!a) return null;
-    const m = a.getAttribute('href').match(/\/app\/(\d+)/);
-    return m ? m[1] : null;
+    const inner = row.querySelector('[data-ds-appid], [data-appid], a[href*="/app/"]');
+    if (inner) {
+      const v = fromEl(inner);
+      if (v) return v;
+      const m = inner.getAttribute('href')?.match(/\/app\/(\d+)/);
+      if (m) return m[1];
+    }
+    return null;
   }
   function listingTitle(el) {
     const t = el.querySelector('.title, .gameListRowTitle, .wishlist_name, .search_name, [class*="gameName"], [class*="title"]');
@@ -250,7 +265,10 @@
 
   function addDot(row, info, data) {
     if (row.querySelector('.scs-list-dot')) return;
-    const host = row.querySelector('.title, .gameListRowTitle') || row;
+    // Insert next to the title text itself: the span.title inside
+    // .search_name (search), .gameListRowTitle (hub lists). Adding the
+    // dot inside that span keeps it on the same line as the name.
+    const host = row.querySelector('.title, .gameListRowTitle, .wishlist_name') || row;
     const dot = document.createElement('span');
     dot.className = 'scs-list-dot';
     dot.dataset.status = info.key;
@@ -381,7 +399,7 @@
       if (!('pcgwRemovedText' in cached)) {
         const protText = String(cached.protections || '') + ' ' + String(cached.readable_status || '');
         if (/denuvo/i.test(protText) || /crack/i.test(protText)) {
-          const rem = await fetchPcgwRemoval(appId).catch(() => null);
+          const rem = await fetchPcgwRemoval(appId, title).catch(() => null);
           if (rem) { cached.pcgwRemovedText = rem.removedText; cached.pcgwRemovedDate = rem.removedDate; }
         }
         cacheSet(appId, cached);
@@ -404,7 +422,7 @@
     // bypassed or Denuvo-protected — the only ones removal can apply to.
     const protText = String((data && data.protections) || '') + ' ' + String((data && data.readable_status) || '');
     if (data && !data.missing && (/denuvo/i.test(protText) || /crack/i.test(protText))) {
-      const rem = await fetchPcgwRemoval(appId).catch(() => null);
+      const rem = await fetchPcgwRemoval(appId, title).catch(() => null);
       if (rem) { data.pcgwRemovedText = rem.removedText; data.pcgwRemovedDate = rem.removedDate; }
     }
     const cw = await fetchCrackWatcher(title).catch(() => null);
@@ -470,15 +488,51 @@
   // The wiki page states, in its availability notes, "... DRM removed
   // as of <date>" when a publisher took the protection out. That
   // wording is the removal signal; nothing else on the page claims it.
-  // Best-effort: Cloudflare or a missing page just leaves it unset.
-  async function fetchPcgwRemoval(appId) {
-    try {
-      const html = await gmGet(`https://www.pcgamingwiki.com/api/appid.php?appid=${appId}`);
-      const text = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  //
+  // PCGamingWiki sits behind Cloudflare and returns 403 to script
+  // fetches (GM_xmlhttpRequest included), so the live page can never
+  // be read from here. The Wayback Machine has the same page archived
+  // and serves it openly, so: resolve the app id to the wiki title via
+  // the appid API *snapshot* is impossible (none archived) — instead
+  // use the availability API against the wiki page URL we build from
+  // the title we already have, then fetch that snapshot. If no
+  // snapshot exists yet, fall back to the live textise via the reader
+  // proxy; failing both, removal simply stays unset.
+  async function fetchPcgwRemoval(appId, title) {
+    const pageTitle = String(title || '')
+      .replace(/[®™©]/g, '')
+      .replace(/\s*-\s*.*$/, '')
+      .trim()
+      .replace(/\s+/g, '_');
+    if (!pageTitle) return null;
+    const pageUrl = `https://www.pcgamingwiki.com/wiki/${encodeURIComponent(pageTitle)}`;
+    const parse = (html) => {
+      if (!html) return null;
+      const text = html
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ');
       const m = text.match(/DRM removed as of ([A-Za-z]+ \d{1,2}, \d{4})/i)
         || text.match(/([A-Za-z]+ DRM[^.]{0,60}removed[^.]{0,40})/i);
       return m ? { removedText: m[0], removedDate: m[1] } : null;
-    } catch { return null; }
+    };
+    // 1) Wayback: availability API -> closest snapshot -> raw page.
+    try {
+      const avail = JSON.parse(await gmGet(`https://archive.org/wayback/available?url=${encodeURIComponent(pageUrl)}`));
+      const snap = avail && avail.archived_snapshots && avail.archived_snapshots.closest;
+      if (snap && snap.available && snap.url) {
+        const rawUrl = snap.url.replace('/web/', '/web/').replace(/^(https?:\/\/web\.archive\.org\/web\/\d+)\//, '$1id_/');
+        const found = parse(await gmGet(rawUrl));
+        if (found) return found;
+      }
+    } catch { /* try reader proxy below */ }
+    // 2) Reader proxy of the live page (may still hit Cloudflare).
+    try {
+      const found = parse(await gmGet(`https://r.jina.ai/${pageUrl}`));
+      if (found) return found;
+    } catch { /* give up quietly */ }
+    return null;
   }
 
   /* Status classification -> { key, label, detail } */

@@ -5,6 +5,21 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Crack Status
 
+### What's New in v2.1.3
+
+Protection Removed actually works now, and the listing dots find their app ids.
+
+- **PCGamingWiki blocks script fetches.** The wiki sits behind Cloudflare
+  and returns 403 to the script's requests, so the removal check from
+  v2.1.1 silently never matched anything — F1® 2020 kept showing
+  "Cracked". The check now goes through the Wayback Machine, which has
+  the same wiki page archived and serves it openly. It finds the same
+  "Denuvo Anti-Tamper DRM removed as of September 30, 2021" note and the
+  blue **Protection Removed** verdict.
+- **Listing dots on search results.** The app id lives on the wrapper
+  link around each row (`data-ds-appid`), not on the row itself, so the
+  dots never attached. The lookup now walks up to the wrapper.
+
 ### What's New in v2.1.2
 
 Listing dots get a proper hover tooltip, and the install/update URLs moved to a CDN.
