@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.0.1
+// @version      1.0.2
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page.
 // @author       Luke V
 // @license      MIT
@@ -199,10 +199,11 @@
   async function fetchAppDetails(appids) {
     // appdetails still answers for many delisted apps (FH4 returns full
     // data). Steam currently rejects batched multi-appid calls with
-    // 400/null, so fetch one appid at a time (filters=basic keeps the
-    // payload light) with a small concurrency cap. Entries with
-    // success:false are dead (fully removed) and get skipped; one
-    // failed request must not sink the whole section.
+    // 400/null, so fetch one appid at a time with a small concurrency
+    // cap. No filters=basic: that drops release_date and platforms,
+    // which the row needs to look native. Entries with success:false
+    // are dead (fully removed) and get skipped; one failed request
+    // must not sink the whole section.
     const out = {};
     let next = 0;
     async function worker() {
@@ -210,7 +211,7 @@
         const id = String(appids[next++]);
         try {
           const url = 'https://store.steampowered.com/api/appdetails?appids=' + encodeURIComponent(id)
-            + '&filters=basic&cc=' + encodeURIComponent(storeCountry()) + '&l=english';
+            + '&cc=' + encodeURIComponent(storeCountry()) + '&l=english';
           const json = JSON.parse(await gmGet(url));
           const row = json && json[id];
           if (row && row.success && row.data) out[id] = row.data;
@@ -267,6 +268,12 @@
     capsule.appendChild(img);
     a.appendChild(capsule);
 
+    // Structure mirrors Steam's .responsive_search_name_combined grid:
+    //   "title title title price"
+    //   "platforms release reviews price"
+    // (store.css/search.css). We fill title/platforms/release like a
+    // real result and put the delisted note in the price slot, so the
+    // row reads identically apart from that one amber label.
     const combined = document.createElement('div');
     combined.className = 'responsive_search_name_combined';
 
@@ -292,11 +299,18 @@
     released.textContent = (data.release_date && data.release_date.date) || '';
     combined.appendChild(released);
 
-    const delisted = document.createElement('div');
-    delisted.className = 'sds-delisted-note responsive_secondrow';
+    const reviews = document.createElement('div');
+    reviews.className = 'search_reviewscore responsive_secondrow';
+    combined.appendChild(reviews); // empty: delisted apps have no current review summary to show honestly
+
+    const price = document.createElement('div');
+    price.className = 'search_price_discount_combined responsive_secondrow sds-price-slot';
+    const delisted = document.createElement('span');
+    delisted.className = 'sds-delisted-note';
     const when = fmtDelistedDate(entry.lastListed);
     delisted.textContent = when ? `Delisted · since ${when}` : 'Delisted';
-    combined.appendChild(delisted);
+    price.appendChild(delisted);
+    combined.appendChild(price);
 
     a.appendChild(combined);
     return a;
@@ -308,26 +322,41 @@
 
   const STYLES = `
     .sds-delisted-heading {
-      margin: 18px 0 8px; padding: 6px 10px;
+      margin: 0 0 8px; padding: 6px 10px;
       font-size: 13px; letter-spacing: .04em; text-transform: uppercase;
       color: #c7d5e0; background: rgba(42,71,94,.35);
       border-left: 3px solid #e8a33d;
     }
     .sds-delisted-note {
-      margin-top: 4px; font-size: 12px; color: #e8a33d;
+      font-size: 12px; color: #e8a33d; white-space: nowrap;
     }
-    /* Mirror Steam's own search_result_row layout so delisted rows are
-       indistinguishable from real results (apart from the amber tag). */
+    /* Cloned from Steam's own store.css/search.css for
+       .search_result_row, re-scoped to our class so the row is
+       pixel-identical to a real result apart from the amber tag.
+       Key facts copied verbatim: flex row, 10px gap, capsule images
+       height-driven (6vw, max 70px), rgba(0,0,0,.2) background with a
+       1px transparent border that firms up on hover. */
+    .sds-delisted-row, .sds-delisted-row:hover {
+      position: relative; background: rgba(0, 0, 0, 0.2);
+      display: flex; flex-direction: row; gap: 10px;
+      text-decoration: none; color: #c6d4df;
+      font-family: "Motiva Sans", Sans-serif; font-weight: 300;
+    }
     .sds-delisted-row {
-      display: flex; align-items: center; gap: 12px;
-      padding: 4px 8px; margin-bottom: 8px;
-      background: linear-gradient(to right, rgba(0,0,0,.35), transparent);
-      position: relative;
+      width: 100%; overflow: hidden; margin-bottom: 5px;
+      border: 1px solid rgba(139, 185, 224, 0);
     }
-    .sds-delisted-row .search_capsule { flex: 0 0 auto; width: 231px; max-width: 40%; }
-    .sds-delisted-row .search_capsule img { width: 100%; display: block; }
-    .sds-delisted-row .responsive_search_name_combined { flex: 1 1 auto; min-width: 0; }
-    .sds-delisted-row:hover { background: linear-gradient(to right, rgba(0,0,0,.55), transparent); }
+    .sds-delisted-row:hover {
+      border: 1px solid rgba(139, 185, 224, 0.2);
+      background: rgba(0, 0, 0, 0.4);
+    }
+    .sds-delisted-row .search_capsule { display: block; }
+    .sds-delisted-row .search_capsule img {
+      display: block; height: 6vw; max-height: 70px; min-height: 45px; width: auto;
+    }
+    .sds-delisted-row .search_price_discount_combined {
+      width: auto; text-align: right;
+    }
   `;
 
   function clearSection(container) {
@@ -353,7 +382,7 @@
       warn.style.borderLeftColor = '#c0392b';
       warn.style.color = '#e8b4b0';
       warn.textContent = `Couldn’t load the delisted list (${err && err.message ? err.message : 'error'}) — use the menu command “Steam Delisted Search: refresh delisted list” to retry.`;
-      container.appendChild(warn);
+      container.insertBefore(warn, container.firstChild);
       return;
     }
 
@@ -390,12 +419,25 @@
 
     if (!kept.length) return;
 
+    // Prepend above Steam's own results instead of appending after the
+    // first page of them: appending buried matches ~25 rows down where
+    // nobody sees them. True interleaving (FH4 sitting between FH5 and
+    // FH6 as if never delisted) isn't possible from the client — Steam
+    // ranks results server-side with delisted apps already removed, so
+    // there is no "correct" slot to compute; a top section is the
+    // honest equivalent.
     const heading = document.createElement('div');
     heading.className = SECTION_CLASS + ' sds-delisted-heading';
     heading.id = HEADING_ID;
     heading.textContent = 'Delisted matches';
-    container.appendChild(heading);
-    for (const { entry, data } of kept) container.appendChild(buildRow(entry, data));
+    const anchor = container.firstChild;
+    container.insertBefore(heading, anchor);
+    let ref = heading;
+    for (const { entry, data } of kept) {
+      const row = buildRow(entry, data);
+      container.insertBefore(row, ref.nextSibling);
+      ref = row;
+    }
   }
 
   // Steam re-renders #search_resultsRows when the user filters or pages.

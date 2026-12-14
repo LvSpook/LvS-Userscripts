@@ -5,6 +5,26 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.0.2
+
+Delisted matches now sit at the top and look like real results.
+
+- **Section moved to the top of the results.** v1.0.0/v1.0.1 appended
+  matches after Steam's first page of results, so they only appeared
+  ~25 rows down. The section now prepends above Steam's own results.
+  True interleaving (a delisted game sitting between its neighbours as
+  if never delisted) isn't possible from the client: Steam ranks results
+  server-side with delisted apps already removed, so there is no
+  in-page position to compute — a labelled top section is the honest
+  equivalent.
+- **Rows match Steam's real layout.** Row CSS is now cloned from
+  Steam's own `search_result_row` rules (flex row, height-driven
+  capsules, `rgba(0,0,0,.2)` background, hover border), and the info
+  block uses Steam's grid: title, platform icons, release date, and
+  the "Delisted · since …" note in the price slot. Candidate checks
+  now fetch full appdetails (the `filters=basic` shortcut dropped
+  release date and platforms).
+
 ### What's New in v1.0.1
 
 The delisted section actually appears now — two bugs hid it in v1.0.0.
