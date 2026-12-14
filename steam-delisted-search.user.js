@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam Delisted Search
 // @namespace    https://github.com/LvSpook
-// @version      1.2.2
+// @version      1.3.0
 // @description  Makes delisted Steam games findable again: matching delisted titles appear in search results, styled like normal results with a "Delisted" tag, linking to their real store page — plus a "Community hub" shortcut for games whose store page is gone.
 // @author       Luke V
 // @license      MIT
@@ -9,10 +9,13 @@
 // @updateURL    https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-delisted-search.user.js
 // @match        https://store.steampowered.com/search*
 // @match        https://store.steampowered.com/search/*
+// @connect      raw.githubusercontent.com
 // @connect      steam-tracker.com
 // @grant        GM_addStyle
 // @grant        GM_xmlhttpRequest
 // @grant        GM_registerMenuCommand
+// @grant        GM_getValue
+// @grant        GM_setValue
 // @run-at       document-idle
 // @noframes
 // ==/UserScript==
@@ -24,53 +27,35 @@
   /* Config                                                              */
   /* ------------------------------------------------------------------ */
 
-  // Removed-apps index from steam-tracker.com (since v1.1.0).
+  // Slim index (since v1.3.0): a pre-filtered, compact copy of
+  // steam-tracker's removed-apps data hosted in this repo — one row
+  // per game/software in the kept categories only, as
+  // [appid, name, kind] triples (kind: 'p' = Purchase disabled,
+  // 'd' = Delisted, 'o' = other kept). ~0.3 MB vs ~2.5 MB for the
+  // live API dump, parked in browser storage for 24h, so repeat
+  // searches need no network at all — near-instant.
   //
-  // Why this source: the old KevinBatdorf datasets only start in
-  // Feb 2024, so anything delisted earlier (F1 2018, appid 737800 —
-  // removed Mar 2022) could never appear. steam-tracker's API has
-  // tracked removed apps for years and includes those titles; live
-  // games (F1 24/25) are correctly absent. Steam's own app list drops
-  // delisted apps and SteamDB has no public API, so an external index
-  // remains the source of truth for "which appids are gone".
-  //
-  // Rows render straight from THIS index (appid + name + type) — no
-  // per-candidate appdetails verification. Most rows link to the
-  // (removed) store page, but every row also carries a small
-  // "Community hub" link (steamcommunity.com/app/<appid>): plenty of
-  // delisted games were pulled from the store yet still have an
-  // installable build and a living community hub, so that link is the
-  // way into them when the store page itself is gone. Middle/ctrl-
-  // click it — a nested <a> is invalid HTML, so the hub link is a
-  // <span role="link"> that opens the hub from JS (see buildRow). The
-  // type field below does the DLC/video filtering up front, and the
-  // name-based junk filter
-  // in run() drops packs/trials/keys before anything renders; both
-  // are local checks on data already in hand, not extra requests.
-  // Trade-off, accepted: a row may show a broken capsule when Steam
-  // has purged the app's art, and there's no release date/platform
-  // line (the API carries no such fields — and no delist date, so
-  // rows just say "Delisted").
-  // Trailing slash matters: the no-slash form 301-redirects, and
-  // Tampermonkey's GM_xmlhttpRequest can choke on that redirect
-  // (cross-host / blocked), which made rows silently never appear.
-  const INDEX_URL = 'https://steam-tracker.com/api/?action=GetAppList';
+  // Source is still steam-tracker (tracked removed apps for years,
+  // so e.g. F1 2018, removed Mar 2022, is in there — the old
+  // KevinBatdorf data only started Feb 2024). Regenerate
+  // steam-delisted-index.json from https://steam-tracker.com/api/?action=GetAppList
+  // keeping only Purchase disabled / Delisted / Delisted software /
+  // F2P (unavailable) categories and game/software types.
+  // Rows render straight from THIS index — no per-candidate
+  // verification. Every row also carries a "Community hub" link
+  // (see buildRow), and plain "Delisted" rows link to the hub
+  // because their store page is gone.
+  const INDEX_URL = 'https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-delisted-index.json';
+  const INDEX_CACHE_KEY = 'sds_index_cache_v1';
+  const INDEX_TTL_MS = 24 * 60 * 60 * 1000; // menu command forces a refresh sooner
   // No result cap: every match for the search renders (a search for
   // "f1" alone matches 16 delisted games). All checks are local, so
   // showing all of them costs nothing extra.
 
-  // steam-tracker categories for apps that are gone from the store
-  // and were once real games/software. Excluded on purpose:
-  // "Banned"/"Banned software" (Valve-purged; the store page itself
-  // 404s), "Unreleased"/"Test app" (never sold), and every video
-  // category. "Purchase disabled" + "Delisted" are the same thing in
-  // Steam's terms (publisher-requested retirement vs plain removal);
-  // F1 2018 sits in "Purchase disabled", F1 22 too, so both count.
-  const KEEP_CATEGORIES = new Set(['Purchase disabled', 'Delisted', 'Delisted software', 'F2P (unavailable)']);
-  // Index types kept: games and software only — DLC/soundtracks/
-  // videos are filtered out of the index at load time (see
-  // parseTrackerJson), so they never reach the matcher at all.
-  const KEEP_TYPES = new Set(['game', 'software']);
+  // The slim index only contains games/software in the kept
+  // categories (Purchase disabled, Delisted, Delisted software,
+  // F2P (unavailable)) — filtering happened when it was generated,
+  // so banned/unreleased/test/video rows never reach the matcher.
 
   // Injected elements (heading + rows) all carry one of these classes,
   // so repeat runs (pagination, filter changes) replace rather than
@@ -134,38 +119,6 @@
     return 3;
   }
 
-  // Title similarity for inline placement: how many of the delisted
-  // game's tokens appear in a Steam result's title. Returns the best
-  // Steam row (or null when nothing on the page shares a meaningful
-  // token), so FH4 slots in next to FH5/FH6 and reads as if it were
-  // never delisted. Numbers and single letters (4, 5, 6, X) are
-  // excluded from counting — every sequel shares them, so they say
-  // nothing about which neighbour a game belongs next to.
-  function titleTokens(name) {
-    return normalizeTitle(name).split(' ').filter((t) => t.length >= 2 && !/^\d+$/.test(t));
-  }
-
-  function bestNeighbour(name, steamRows) {
-    const mine = new Set(titleTokens(name));
-    if (!mine.size) return null;
-    let best = null;
-    let bestScore = 0;
-    for (const row of steamRows) {
-      const theirs = new Set(titleTokens(row.title));
-      let shared = 0;
-      for (const t of mine) if (theirs.has(t)) shared++;
-      // "forza"/"horizon" shared with FH5/FH6 is a strong signal; a
-      // single generic word (e.g. "war") is not — require at least 2
-      // shared tokens, or every shared token when the title is short.
-      const needed = Math.min(2, mine.size);
-      if (shared >= needed && shared > bestScore) {
-        best = row;
-        bestScore = shared;
-      }
-    }
-    return best;
-  }
-
   function gmGet(url, binary) {
     return new Promise((resolve, reject) => {
       GM_xmlhttpRequest({
@@ -177,27 +130,20 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* Delisted index (steam-tracker JSON: removed_apps[{appid,name,…}])   */
+  /* Delisted index (slim JSON: [[appid, name, kind], …])                */
   /* ------------------------------------------------------------------ */
 
-  // Shape verified live: { success, removed_apps: [{appid, name,
-  // category, category_id, type, count}] } — ~20.6k rows, ~2.5 MB.
-  // No cache on purpose (v1.1.0): this is one fetch per page load,
-  // reused by every run() via indexPromise below, so rows are never
-  // a day stale and the site itself serves the data as-is. Filter
-  // here, once: only the removed categories in KEEP_CATEGORIES and
-  // only game/software types — banned/unreleased/test/video rows
-  // never enter the matcher, which is what makes skipping the old
-  // per-candidate Steam verification safe enough to render from.
-  function parseTrackerJson(text) {
-    const json = JSON.parse(text);
-    const list = json && Array.isArray(json.removed_apps) ? json.removed_apps : [];
+  // Kind codes: 'p' = Purchase disabled (store page still up),
+  // 'd' = Delisted / Delisted software (no store page; hub link),
+  // 'o' = other kept category (F2P unavailable).
+  function parseSlimJson(text) {
+    const arr = JSON.parse(text);
+    if (!Array.isArray(arr)) throw new Error('bad index shape');
+    const kindCat = { p: 'Purchase disabled', d: 'Delisted', o: 'Other' };
     const entries = [];
-    for (const r of list) {
-      if (!r || !r.appid || !r.name) continue;
-      if (!KEEP_CATEGORIES.has(String(r.category || ''))) continue;
-      if (!KEEP_TYPES.has(String(r.type || '').toLowerCase())) continue;
-      entries.push({ appid: String(r.appid), name: String(r.name), category: String(r.category || '') });
+    for (const r of arr) {
+      if (!Array.isArray(r) || !r[0] || !r[1]) continue;
+      entries.push({ appid: String(r[0]), name: String(r[1]), category: kindCat[r[2]] || 'Other' });
     }
     return entries;
   }
@@ -215,8 +161,21 @@
   }
 
   async function loadIndexOnce() {
-    const entries = parseTrackerJson(await gmGet(INDEX_URL));
+    // Browser cache first (24h): repeat searches need no network.
+    // A corrupt/expired entry just falls through to a fresh fetch.
+    try {
+      const cached = typeof GM_getValue === 'function' ? GM_getValue(INDEX_CACHE_KEY, null) : null;
+      if (cached && cached.text && Date.now() - (cached.at || 0) < INDEX_TTL_MS) {
+        const entries = parseSlimJson(cached.text);
+        if (entries.length) return prepareIndex(entries);
+      }
+    } catch (e) { /* fall through to network */ }
+    const text = await gmGet(INDEX_URL);
+    const entries = parseSlimJson(text);
     if (!entries.length) throw new Error('empty delisted index');
+    try {
+      if (typeof GM_setValue === 'function') GM_setValue(INDEX_CACHE_KEY, { text, at: Date.now() });
+    } catch (e) { /* storage unavailable: still render from memory */ }
     return prepareIndex(entries);
   }
 
@@ -531,58 +490,23 @@
     lastRendered.query = query;
   }
 
-  // Insert each delisted row inline, right after the Steam result its
-  // title is most similar to (FH4 after FH6, before FH5 — as if never
-  // delisted). Steam's own ranking is server-side with delisted apps
-  // already removed, so this is the closest a client can get: we
-  // cannot know the exact slot Steam would have used, but title
-  // proximity puts sequels next to sequels, which is what reads
-  // natural. Rows with no similar neighbour on the page fall back to
-  // a labelled block at the top so they are still found immediately.
+  // Top section (since v1.3.0, user-accepted trade-off for speed):
+  // rows render as soon as the (cached) index is ready, before
+  // Steam's own results have necessarily landed — so there is no
+  // neighbour to slot next to. All matches go in one labelled block
+  // at the top of the results container, in rank order.
   function insertRows(container, kept) {
-    const steamRows = [...container.querySelectorAll('.search_result_row:not(.' + ROW_CLASS + ')')]
-      .map((el) => ({
-        el,
-        title: (el.querySelector('.title') ? el.querySelector('.title').textContent : el.textContent || '').trim(),
-      }));
-
-    const topFallback = [];
-    // Track already-inserted rows per neighbour so multiple delisted
-    // games aimed at the same Steam result keep their rank order.
-    const insertedAfter = new Map();
-
+    const heading = document.createElement('div');
+    heading.className = SECTION_CLASS + ' sds-delisted-heading';
+    heading.id = HEADING_ID;
+    heading.textContent = 'Delisted matches';
+    const anchor = container.firstChild;
+    container.insertBefore(heading, anchor);
+    let ref = heading;
     for (const { entry } of kept) {
       const row = buildRow(entry);
-      const neighbour = bestNeighbour(entry.name, steamRows);
-      if (!neighbour) {
-        topFallback.push(row);
-        continue;
-      }
-      // Walk past our own rows already placed after this neighbour
-      // so multiple delisted games aimed at the same Steam result
-      // keep their rank order.
-      let after = insertedAfter.get(neighbour.el) || neighbour.el;
-      while (after.nextSibling && after.nextSibling.classList
-        && after.nextSibling.classList.contains(ROW_CLASS)
-        && after.nextSibling.dataset && after.nextSibling.dataset.sdsDelisted === '1') {
-        after = after.nextSibling;
-      }
-      container.insertBefore(row, after.nextSibling);
-      insertedAfter.set(neighbour.el, row);
-    }
-
-    if (topFallback.length) {
-      const heading = document.createElement('div');
-      heading.className = SECTION_CLASS + ' sds-delisted-heading';
-      heading.id = HEADING_ID;
-      heading.textContent = 'Delisted matches';
-      const anchor = container.firstChild;
-      container.insertBefore(heading, anchor);
-      let ref = heading;
-      for (const row of topFallback) {
-        container.insertBefore(row, ref.nextSibling);
-        ref = row;
-      }
+      container.insertBefore(row, ref.nextSibling);
+      ref = row;
     }
   }
 
@@ -592,7 +516,7 @@
   let timer = null;
   function schedule() {
     clearTimeout(timer);
-    timer = setTimeout(() => void run(searchTerm()), 250);
+    timer = setTimeout(() => void run(searchTerm()), 50);
   }
 
   function searchTerm() {
@@ -623,27 +547,19 @@
 
   if (typeof GM_registerMenuCommand === 'function') {
     GM_registerMenuCommand('Steam Delisted Search: refresh delisted list', () => {
-      location.reload(); // no cache: a reload re-fetches the index fresh
+      try { if (typeof GM_setValue === 'function') GM_setValue(INDEX_CACHE_KEY, null); } catch (e) {}
+      location.reload(); // cache cleared: next load re-fetches the index
     });
   }
 
   const term = searchTerm();
   if (term) {
-    // Wait for Steam's own results to land before appending, so the
-    // "already visible" check is accurate and we don't fight the
-    // loading spinner.
-    let tries = 0;
-    const iv = setInterval(() => {
-      tries++;
-      // Count Steam's own rows only — our injected rows no longer carry
-      // that class since v1.0.1 (see buildRow).
-      const rows = document.querySelectorAll('#search_resultsRows .search_result_row:not(.' + ROW_CLASS + ')').length;
-      if (rows > 0 || tries > 20) {
-        clearInterval(iv);
-        observe();
-        void run(term);
-      }
-    }, 300);
+    // Render as soon as the index is ready — don't wait for Steam's
+    // own results (that wait was most of the perceived lag). The
+    // observer is attached up front so Steam's re-renders still
+    // re-run us, and run() still drops anything Steam shows live.
+    observe();
+    void run(term);
   }
 
   // SPA-style navigation (filter chips, pagination links) pushes new

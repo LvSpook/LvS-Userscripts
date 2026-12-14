@@ -5,6 +5,16 @@ script follows [Semantic Versioning](https://semver.org/).
 
 ## Steam Delisted Search
 
+### What's New in v1.3.0
+
+Near-instant results: delisted rows now come from a slim ~0.3 MB
+index hosted in this repo (pre-filtered from steam-tracker) instead
+of downloading the full ~2.5 MB list every page load, and the index
+is cached in your browser for 24 hours — repeat searches need no
+download at all. Rows render at the top of the results in their own
+"Delisted matches" section as soon as the data is ready, instead of
+waiting for Steam's results to settle.
+
 ### What's New in v1.2.2
 
 Removed the 10-row cap: every delisted match for your search now
