@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LvS Userscripts — small scripts that live in your browser</title>
-<meta name="description" content="Userscripts for Chrome, Edge and Brave. Steam Crack Status puts a crack/protection status button on Steam game pages, with one click to the game's CS.RIN.RU topic.">
+<meta name="description" content="Two userscripts for Chrome, Edge and Brave: Steam Crack Status puts a crack, protection and Online-Fix status button on Steam game pages, and Steam Delisted Search brings delisted games back into Steam search.">
 <meta name="theme-color" content="#0c0c0d" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta property="og:title" content="LvS Userscripts">
-<meta property="og:description" content="One repo, one job per script. Start with Steam Crack Status.">
+<meta property="og:description" content="One repo, one job per script: Steam Crack Status and Steam Delisted Search.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="banner.svg">
 <meta property="og:url" content="https://lvspook.github.io/LvS-Userscripts/">
@@ -77,9 +77,10 @@
     <p class="lede">
       These are the little things I kept rewriting by hand: a Steam page that
       tells you at a glance whether a game is cracked, protected or still
-      waiting. Each script is a single readable file, installable straight
-      from this repo with Tampermonkey or Violentmonkey — no account, no
-      build step, nothing phoning home.
+      waiting, and a store search that remembers the games Steam has delisted.
+      Each script is a single readable file, installable straight from this
+      repo with Tampermonkey or Violentmonkey — no account, no build step,
+      nothing phoning home.
     </p>
 
     <div class="pill-row">
@@ -125,7 +126,9 @@
           Community Hub and the wishlist. Its colour is the answer at a glance —
           cracked, bypassed, protected, or not out yet — and clicking it opens a
           panel with the protection, who cracked it, the release and crack dates,
-          and the game's CS.RIN.RU topic.
+          the game's CS.RIN.RU topic, and for cracked or bypassed games an
+          Online-Fix row saying whether a multiplayer fix exists and which
+          platform's version it needs.
         </p>
         <div class="mock" role="img" aria-label="Mock-up of the Steam Crack Status button beside Steam's Community Hub button">
           <span class="mock-game">Example Game</span>
@@ -136,13 +139,15 @@
           <span class="mock-panel">
             <span class="mock-panel-row"><span>Protection</span><b>Denuvo Anti-tamper</b></span>
             <span class="mock-panel-row"><span>Cracked</span><b>Mar 25, 2026</b></span>
+            <span class="mock-panel-row"><span>Online-Fix</span><b>Fix page found</b></span>
             <span class="mock-panel-link">CS.RIN.RU — game topic</span>
           </span>
         </div>
         <ul>
           <li><strong>Status from the trackers, not a download.</strong> GameStatus.info leads, CrackWatcher corroborates, CrackRelease fills gaps. A live report beats a stale “uncracked”.</li>
-          <li><strong>One link in the panel:</strong> the game's real CS.RIN.RU topic, resolved live in your logged-in browser and accepted only when a topic title contains the full game name. No match falls back to the sorted search page, never a wrong topic.</li>
-          <li><strong>Cached for a day, misses never cached</strong> — a game tracked tomorrow shows on the next visit.</li>
+          <li><strong>Online-Fix check for cracked and bypassed games.</strong> The panel says whether Online-Fix has a page, whether it is filed under their official-servers category, and — read from the fix page's own platform field — when the fix needs another store's version of the game (Palworld's official-servers fix is Microsoft Store only). A strict title match means unrelated games never link.</li>
+          <li><strong>Two panel links, resolved live.</strong> The game's real CS.RIN.RU topic, accepted only when a topic title contains the full game name — no match falls back to the sorted search page, never a wrong topic — plus the Online-Fix page when a confident match exists.</li>
+          <li><strong>Cached for a day, misses never cached</strong> — a game tracked tomorrow shows on the next visit. Slow checks run in the background and repaint the button when they land.</li>
         </ul>
         <div class="cta-row script-actions">
           <a class="btn btn-primary" href="https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-crack-status.user.js">
@@ -174,10 +179,10 @@
         </p>
         <ul>
           <li><strong>Community hub shortcut.</strong> A small link under the "Delisted" tag opens <code>steamcommunity.com/app/&lt;appid&gt;</code> in a new tab — for delisted games that kept their hub (and installable build) after the store page vanished.</li>
-          <li><strong>One index fetch per page load.</strong> steam-tracker's removed-apps API, filtered to real games/software in the removed categories; banned, unreleased, test apps, and videos never reach the matcher. No cache, so data is never a day stale.</li>
+          <li><strong>One index fetch, cached for six hours.</strong> steam-tracker's removed-apps API, filtered to real games/software in the removed categories; banned, unreleased, test apps, and videos never reach the matcher. The slim index lives in this repo and a daily GitHub Action rebuilds it, so a new delisting shows up on its own.</li>
           <li><strong>Renders straight from the index.</strong> No per-game lookups against Steam; rows just say "Delisted" (the API has no delist dates, release dates, or platforms).</li>
-          <li><strong>Header dropdown too (v1.4.0).</strong> While typing in the store search box, matching delisted rows appear at the top of Steam's suggestions (no separate heading — just the amber per-row tag), styled exactly like Steam's own rows — but only when a delisted match fits your query better than anything Steam suggests. All local, no extra download, no typing lag.</li>
-          <li><strong>Sits where Steam would have put it.</strong> Each delisted row slots in after the Steam result its title is closest to, sequels next to sequels.</li>
+          <li><strong>Labelled blocks at the top of the results.</strong> Matches appear as soon as the cached index is ready — grouped under "Purchase disabled" and "Delisted", with an "On Steam" seam heading before Steam's own rows.</li>
+          <li><strong>Header dropdown too (v1.4.0).</strong> While typing in the store search box, matching delisted rows appear under Steam's suggestions (marked only by the amber per-row tag), styled exactly like Steam's own rows — but only when a delisted match fits your query better than anything Steam suggests. All local, no extra download, no typing lag, and rows are not rebuilt under your cursor while you hover or click.</li>
         </ul>
         <div class="cta-row script-actions">
           <a class="btn btn-primary" href="https://raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-delisted-search.user.js">
@@ -215,10 +220,10 @@
         <div>
           <strong>2. Open the script and accept</strong>
           <p>
-            Use the <strong>Install</strong> button above. Your manager opens its install
-            page with the whole file — check the name and version, then click Install.
-            Prefer to look first? The
-            <a href="https://github.com/LvSpook/LvS-Userscripts/blob/main/steam-crack-status.user.js">source on GitHub</a>
+            Use the <strong>Install</strong> button on either script above. Your manager
+            opens its install page with the whole file — check the name and version,
+            then click Install. Prefer to look first? Each card's
+            <a href="https://github.com/LvSpook/LvS-Userscripts">source on GitHub</a>
             is the same file, readable end to end.
           </p>
         </div>
@@ -227,19 +232,20 @@
       <div class="notice">
         <svg class="icon ico" aria-hidden="true"><use href="#i-shield"/></svg>
         <div>
-          <strong>3. Visit a Steam game page</strong>
+          <strong>3. Visit a Steam game page — or search the store</strong>
           <p>
-            Open any game on the store or its community hub. The status button appears
-            beside Community Hub; click it for the details panel. First look-up can
-            take a moment while the trackers answer.
+            Open any game on the store or its community hub: the status button appears
+            beside Community Hub, and clicking it opens the details panel (the first
+            look-up can take a moment while the trackers answer). Or search the Steam
+            store for a delisted title and it shows up in the results.
           </p>
         </div>
       </div>
 
       <p class="note">
-        No manager yet? Install one from its site, come back, and open the raw file —
-        the manager picks it up automatically. The raw link is
-        <code>raw.githubusercontent.com/LvSpook/LvS-Userscripts/main/steam-crack-status.user.js</code>.
+        No manager yet? Install one from its site, come back, and open either script's
+        raw file — the manager picks it up automatically. Each <strong>Install</strong>
+        button above points at its own <code>.user.js</code> in this repo.
       </p>
     </section>
 
@@ -261,12 +267,12 @@
         </div>
 
         <div class="card">
-          <h3><svg class="icon ico" aria-hidden="true"><use href="#i-link"/></svg> The CS.RIN.RU link</h3>
+          <h3><svg class="icon ico" aria-hidden="true"><use href="#i-link"/></svg> The panel's links</h3>
           <ul>
-            <li>The panel links to the game's <strong>actual topic</strong>, not a search page.</li>
-            <li>It is resolved live in your browser, newest topics first, and only a title containing the full game name is accepted.</li>
-            <li>Pinned and sidebar topics on the search page are ignored — that is how a wrong topic once won.</li>
-            <li>Logged out or no exact match? You get the sorted search page instead of a gamble.</li>
+            <li><strong>CS.RIN.RU:</strong> the panel links to the game's <strong>actual topic</strong>, not a search page — resolved live in your browser, newest topics first, and only a title containing the full game name is accepted.</li>
+            <li>Pinned and sidebar topics on the search page are ignored — that is how a wrong topic once won. Logged out or no exact match? You get the sorted search page instead of a gamble.</li>
+            <li><strong>Online-Fix (cracked / bypassed games only):</strong> a strict title match finds the fix page and whether it sits in their <code>officialservers</code> category.</li>
+            <li>Its “Play via” field is read too, so when a fix needs another store's version (Palworld: Microsoft Store) the panel says so in the row and the button.</li>
           </ul>
         </div>
 
@@ -282,9 +288,9 @@
         <div class="card">
           <h3><svg class="icon ico" aria-hidden="true"><use href="#i-lock"/></svg> What it never does</h3>
           <ul>
-            <li><strong>Nothing is downloaded.</strong> It reads status pages and opens the one topic link you click.</li>
+            <li><strong>Nothing is downloaded.</strong> It reads status pages and opens only the links you click.</li>
             <li>No account, no keys, no analytics.</li>
-            <li>Status data is community-maintained and can lag real releases — the panel shows its sources.</li>
+            <li>Status data is community-maintained and can lag real releases. Online-Fix rows report what Online-Fix categorizes and which platform its page names — not a guarantee that multiplayer will work.</li>
           </ul>
         </div>
       </div>

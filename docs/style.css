@@ -82,7 +82,7 @@
     --line-hi: #cfcfd3;
     --text: #0d0d0f;
     --muted: #5c5c63;
-    --hint: #75757c;
+    --hint: #65656d;
     --accent: #8a6d12;
     --on-accent: #ffffff;
     --focus: #8a6d12;
@@ -171,7 +171,9 @@ a:hover { text-decoration-color: var(--text); }
 .notice { display: flex; gap: 14px; margin: 14px 0 0; padding: 18px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .notice:first-of-type { margin-top: 0; }
 .notice .ico { flex: none; margin-top: 3px; color: var(--muted); font-size: 20px; }
-.notice strong { display: block; font-weight: 600; font-size: 15.5px; }
+/* Only the notice's own title line is a block — inline <strong> inside
+   the paragraph must stay inline (it was breaking step 2 onto 3 lines). */
+.notice > div > strong { display: block; font-weight: 600; font-size: 15.5px; }
 .notice p { margin: 5px 0 0; color: var(--muted); font-size: 15px; }
 .notice a { color: var(--text); }
 .note { margin: 18px 0 0; color: var(--hint); font-size: 14.5px; }
@@ -185,6 +187,7 @@ main > .wrap > section:first-of-type { border-top: 0; }
 
 /* script card — the install target, kept distinct from feature cards */
 .script-card { padding: 26px 28px 24px; background: var(--surface); border: 1px solid var(--line-hi); border-radius: var(--radius); }
+.script-card + .script-card { margin-top: 16px; }
 .script-head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 14px; }
 .script-head .ico { flex: none; margin-top: 4px; font-size: 26px; color: var(--accent); }
 .script-head h3 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.4px; }
@@ -231,4 +234,26 @@ tbody tr:hover td { background: var(--surface-2); }
 
 /* code */
 code { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-size: 13.5px; }
-p code, td code, li code { padding: 1px 6px; background: var(--surface-2); border-radius: 5px; font-size: 13px; color: var(--text); }\n\n/* footer */\nfooter { border-top: 1px solid var(--line); padding: 30px 0 44px; }\n.foot-inner { display: flex; flex-wrap: wrap; gap: 14px 26px; align-items: center; justify-content: space-between; font-size: 14px; color: var(--hint); }\n.foot-inner nav { display: flex; gap: 20px; flex-wrap: wrap; }\n.foot-inner a { color: var(--muted); text-decoration: none; }\n.foot-inner a:hover { color: var(--text); }\n\n@media (max-width: 860px) {\n  .grid { grid-template-columns: 1fr; }\n  .nav-links { display: none; }\n}\n@media (max-width: 560px) {\n  body { font-size: 16px; }\n  .wrap { padding: 0 20px; }\n  .hero { padding-top: 40px; }\n  section { padding: 46px 0; }\n  .card, .script-card { padding: 18px; }\n  .btn { padding: 11px 17px; }\n  thead th, tbody td { padding-left: 14px; padding-right: 14px; }\n  .script-actions { justify-content: center; }\n}\n
+p code, td code, li code { padding: 1px 6px; background: var(--surface-2); border-radius: 5px; font-size: 13px; color: var(--text); }
+
+/* footer */
+footer { border-top: 1px solid var(--line); padding: 30px 0 44px; }
+.foot-inner { display: flex; flex-wrap: wrap; gap: 14px 26px; align-items: center; justify-content: space-between; font-size: 14px; color: var(--hint); }
+.foot-inner nav { display: flex; gap: 20px; flex-wrap: wrap; }
+.foot-inner a { color: var(--muted); text-decoration: none; }
+.foot-inner a:hover { color: var(--text); }
+
+@media (max-width: 860px) {
+  .grid { grid-template-columns: 1fr; }
+  .nav-links { display: none; }
+}
+@media (max-width: 560px) {
+  body { font-size: 16px; }
+  .wrap { padding: 0 20px; }
+  .hero { padding-top: 40px; }
+  section { padding: 46px 0; }
+  .card, .script-card { padding: 18px; }
+  .btn { padding: 11px 17px; }
+  thead th, tbody td { padding-left: 14px; padding-right: 14px; }
+  .script-actions { justify-content: center; }
+}

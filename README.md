@@ -15,7 +15,9 @@ when they land.
 Community Hub and wishlist buttons on Steam game pages. The button carries
 the cracked / bypassed / protected state at a glance, and clicking it opens a
 small panel with the protection, who cracked it, the release and crack dates,
-and a link to the game's CS.RIN.RU topic.
+a link to the game's CS.RIN.RU topic, and — for cracked or bypassed games —
+an Online-Fix row saying whether a multiplayer fix exists and which store's
+version it needs.
 
 ### Install
 
@@ -34,12 +36,20 @@ and a link to the game's CS.RIN.RU topic.
   Hub anchor is available the script clones it, so spacing and styling match
   the row it sits in; the click opens a panel hung off a wrapper span, never
   inside the anchor, so panel links always reach the browser.
-- **One link in the panel: the CS.RIN.RU topic.** The script resolves the
+- **Panel link 1: the CS.RIN.RU topic.** The script resolves the
   game's real topic live in your logged-in browser by searching the forum
   newest-first and accepting only a topic whose title contains the full
   game name. Leftovers and pinned topics elsewhere on the search page are
   ignored, and when nothing matches exactly the panel falls back to the
   sorted search page rather than risking a wrong topic.
+- **Panel link 2: Online-Fix (cracked / bypassed games only).** A strict
+  slug match searches Online-Fix and reports whether the game is filed
+  under `/games/officialservers/`, has a normal fix page, or isn't found.
+  The fix page's own "Play via" platform field is read too: when it names
+  no Steam, the panel and button say which other store's version the fix
+  needs (Palworld's official-servers fix is Microsoft Store only). It is
+  cached alongside the status entry, runs in the background like the other
+  checks, and is skipped for protected or DRM-removed games.
 - **Cracked-by is shown in English only.** GameStatus returns the cracking
   group in Russian (with an English field alongside); the panel always
   prefers the English name and never prints Cyrillic.
